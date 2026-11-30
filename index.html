@@ -54,7 +54,7 @@ button{cursor:pointer}
 .input:focus{border-color:var(--accent)}
 
 /* ── entrada ── */
-#login{min-height:100%;display:grid;place-items:center;padding:24px}
+#login,#signup{min-height:100%;display:grid;place-items:center;padding:24px}
 .login-card{width:min(420px,100%);background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:36px 32px 30px;box-shadow:0 20px 60px rgba(27,33,48,.08)}
 .login-card h1{font-size:26px;line-height:1.2;margin:0 0 8px}
 .login-card p{margin:0 0 24px;color:var(--muted)}
@@ -63,6 +63,12 @@ button{cursor:pointer}
 .remember{display:flex;align-items:center;gap:8px;margin:14px 0 22px;color:var(--muted);font-weight:400!important}
 .remember input{width:18px;height:18px;accent-color:var(--accent)}
 .err{color:var(--danger);min-height:22px;margin-top:12px;font-size:15px}
+.signup-card label{margin-top:16px}
+.signup-card label:first-of-type{margin-top:0}
+.signup-card small{display:block;color:var(--muted);font-size:13px;margin-top:6px}
+.copyline{display:flex;gap:8px;margin:8px 0 4px}
+.copyline .input{font-size:14px}
+.welcome p{margin:0 0 14px}
 .lock{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:14px;margin-bottom:18px}
 
 /* ── estructura ── */
@@ -554,6 +560,23 @@ select.tag.has{background:color-mix(in srgb,var(--tc) 15%,var(--surface));border
   </form>
 </section>
 
+<section id="signup" class="hidden">
+  <form class="login-card signup-card" id="signupForm" autocomplete="on">
+    <div class="lock"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>Proyecto nuevo</div>
+    <h1>Visor de entrevistas</h1>
+    <p>Creá tu proyecto. Arranca vacío y es solo tuyo: nadie más ve lo que cargues.</p>
+    <label for="suProject">Nombre del proyecto</label>
+    <input class="input" id="suProject" required maxlength="60" placeholder="Ej: Documental sobre el barrio">
+    <label for="suName">Tu nombre</label>
+    <input class="input" id="suName" required maxlength="40" autocomplete="given-name" placeholder="Así aparecen tus notas">
+    <label for="suPw">Elegí una contraseña</label>
+    <input class="input" type="password" id="suPw" required minlength="6" autocomplete="new-password">
+    <small>Al menos 6 caracteres. Es la que vas a usar para entrar.</small>
+    <button class="btn primary big" id="suBtn" style="width:100%;margin-top:22px">Crear mi proyecto</button>
+    <div class="err" id="suErr"></div>
+  </form>
+</section>
+
 <!-- ───────── APP ───────── -->
 <section id="app" class="hidden">
   <header class="top">
@@ -667,10 +690,15 @@ const API_URL = INJECTED_URL.indexOf('http') === 0 ? INJECTED_URL : CONFIG.API_U
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2));
+// Proyecto: sin ?p= es el proyecto original; con ?p=… es el de otra persona (todo lo guardado acá va aparte)
+const QS = new URLSearchParams(location.search);
+let PROJ = /^[a-z0-9]{6,20}$/.test(QS.get('p') || '') ? QS.get('p') : '';
+const SIGNUP = PROJ ? '' : (QS.get('nuevo') || '');
+const sk = k => PROJ && k.indexOf('visor.') === 0 ? 'visor.' + PROJ + '.' + k.slice(6) : k;
 const store = {
-  get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } },
-  set(k,v){ try { localStorage.setItem(k,v); } catch(e){} },
-  del(k){ try { localStorage.removeItem(k); } catch(e){} }
+  get(k){ try { return localStorage.getItem(sk(k)); } catch(e){ return null; } },
+  set(k,v){ try { localStorage.setItem(sk(k),v); } catch(e){} },
+  del(k){ try { localStorage.removeItem(sk(k)); } catch(e){} }
 };
 const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
 
@@ -788,7 +816,7 @@ async function addTag(name){
 
 /* ═════════════ conexión con la planilla ═════════════ */
 async function api(action, data){
-  const payload = Object.assign({ action, pw: S.pw }, data || {});
+  const payload = Object.assign({ action, pw: S.pw }, PROJ ? { p: PROJ } : {}, data || {});
   let j;
   if (window.__MOCK_API__) j = await window.__MOCK_API__(JSON.parse(JSON.stringify(payload)));
   else if (window.google && google.script && google.script.run){
@@ -809,6 +837,7 @@ async function api(action, data){
     }
   }
   if (!j.ok){
+    if (j.error === 'proyecto'){ const e = new Error('Este link de proyecto no existe. Revisá que esté completo.'); e.code = 'proyecto'; throw e; }
     if (j.error === 'auth' && action !== 'login'){ logout(true); }
     const e = new Error(j.error === 'auth' ? 'Esa contraseña no es correcta.' : j.error); e.code = j.error; throw e;
   }
@@ -824,6 +853,7 @@ async function tracked(fn){ S.busy++; setSync(); try { return await fn(); } fina
 /* ═════════════ entrar / salir ═════════════ */
 function applyLogin(j){
   S.me = j.me; S.users = j.users || [];
+  if (j.project){ S.project = j.project; setTitles(); }
   const old = S.interviews || [];
   // se mantienen los mismos objetos (la entrevista abierta sigue siendo la misma)
   S.interviews = (j.interviews || []).map(n => { const o = old.find(x => x.id === n.id); return o ? Object.assign(o, n) : n; });
@@ -840,14 +870,14 @@ async function login(pw, silent, bg){
     const j = await api('login');
     if ($('#remember').checked || silent) store.set('visor.pw', pw);
     applyLogin(j);
-    store.set('visor.home', JSON.stringify({ me: j.me, users: j.users, interviews: j.interviews, tags: j.tags, free: j.free }));
+    store.set('visor.home', JSON.stringify({ me: j.me, project: j.project, users: j.users, interviews: j.interviews, tags: j.tags, free: j.free }));
     if (!bg) enterApp();
     else { $('#adminBtn').classList.toggle('hidden', !S.me.admin); if (!S.cur) renderHome(); }
   } catch (e){
     if (bg){ if (e.code === 'auth') logout(true); return; } // sin conexión: se sigue con lo guardado
     store.del('visor.pw'); S.pw = null;
     $('#login').classList.remove('hidden'); $('#app').classList.add('hidden');
-    $('#loginErr').textContent = silent ? '' : e.message;
+    $('#loginErr').textContent = (silent && e.code !== 'proyecto') ? '' : e.message;
   } finally { if (!bg){ btn.disabled = false; btn.textContent = 'Entrar'; } }
 }
 function logout(expired){
@@ -876,7 +906,7 @@ function showHome(){
   S.cur = null; try { history.replaceState(null, '', location.pathname + location.search); } catch(e){}
   $('#work').classList.add('hidden'); $('#home').classList.remove('hidden'); $('#viewSw').classList.add('hidden');
   $('#homeNav').classList.remove('hidden'); $('#topSep').classList.remove('hidden');
-  $('#backBtn').classList.add('hidden'); $('#topTitle').textContent = CONFIG.TITLE; $('#topTitle').classList.add('tohome');
+  $('#backBtn').classList.add('hidden'); $('#topTitle').textContent = S.project || CONFIG.TITLE; $('#topTitle').classList.add('tohome');
   renderHome(); homeView('list');
 }
 function renderHome(){
@@ -1064,21 +1094,21 @@ function applyIvData(iv, j, fresh){
   if (f && S.notes.some(n => n.id === f)){ if (fresh) S.pendingFlash = null; setTimeout(() => flashRow(f), 80); }
 }
 // Transcripciones guardadas en esta computadora (las últimas 12 abiertas). Se borran al salir.
-function trLoad(id){ try { const s = localStorage.getItem('visor.tr.' + id); return s ? JSON.parse(s) : null; } catch(e){ return null; } }
+function trLoad(id){ try { const s = localStorage.getItem(sk('visor.tr.' + id)); return s ? JSON.parse(s) : null; } catch(e){ return null; } }
 function trSave(id, data){
   try {
-    const idx = (JSON.parse(localStorage.getItem('visor.trIdx') || '[]') || []).filter(x => x !== id); idx.unshift(id);
-    while (idx.length > 12) localStorage.removeItem('visor.tr.' + idx.pop());
+    const idx = (JSON.parse(localStorage.getItem(sk('visor.trIdx')) || '[]') || []).filter(x => x !== id); idx.unshift(id);
+    while (idx.length > 12) localStorage.removeItem(sk('visor.tr.' + idx.pop()));
     const s = JSON.stringify(Object.assign(trLoad(id) || {}, data));
     for (let k = 0; k < 6; k++){
-      try { localStorage.setItem('visor.tr.' + id, s); break; }
-      catch(e){ const old = idx.length > 1 ? idx.pop() : null; if (!old) break; localStorage.removeItem('visor.tr.' + old); }
+      try { localStorage.setItem(sk('visor.tr.' + id), s); break; }
+      catch(e){ const old = idx.length > 1 ? idx.pop() : null; if (!old) break; localStorage.removeItem(sk('visor.tr.' + old)); }
     }
-    localStorage.setItem('visor.trIdx', JSON.stringify(idx));
+    localStorage.setItem(sk('visor.trIdx'), JSON.stringify(idx));
   } catch(e){}
 }
 function trClear(){
-  try { (JSON.parse(localStorage.getItem('visor.trIdx') || '[]') || []).forEach(x => localStorage.removeItem('visor.tr.' + x)); localStorage.removeItem('visor.trIdx'); } catch(e){}
+  try { (JSON.parse(localStorage.getItem(sk('visor.trIdx')) || '[]') || []).forEach(x => localStorage.removeItem(sk('visor.tr.' + x))); localStorage.removeItem(sk('visor.trIdx')); } catch(e){}
   store.del('visor.home');
 }
 function setNotes(list, reps){
@@ -2574,14 +2604,64 @@ $('#adminBtn').onclick = () => openAdmin();
 })();
 $('#logout').onclick = () => logout(false);
 
+/* ═════════════ proyecto nuevo ═════════════ */
+function setTitles(){
+  document.title = S.project ? S.project + ' · ' + CONFIG.TITLE : CONFIG.TITLE;
+  $('#loginTitle').textContent = S.project || CONFIG.TITLE;
+  if (PROJ) $('#login .lock').lastChild.textContent = 'Material privado del proyecto';
+  if (!S.cur && $('#topTitle')) $('#topTitle').textContent = S.project || CONFIG.TITLE;
+}
+const projLink = () => location.origin + location.pathname + '?p=' + PROJ;
+$('#signupForm').onsubmit = async e => {
+  e.preventDefault();
+  const btn = $('#suBtn'), pw = $('#suPw').value.trim();
+  btn.disabled = true; btn.textContent = 'Creando tu proyecto…'; $('#suErr').textContent = '';
+  try {
+    S.pw = pw;
+    const j = await api('signup', { code: SIGNUP, project: $('#suProject').value.trim(), name: $('#suName').value.trim(), pw });
+    PROJ = j.p;
+    try { history.replaceState(null, '', location.pathname + '?p=' + PROJ); } catch(e){}
+    store.set('visor.pw', pw);
+    applyLogin(j);
+    store.set('visor.home', JSON.stringify({ me: j.me, project: j.project, users: j.users, interviews: j.interviews, tags: j.tags, free: j.free }));
+    $('#signup').classList.add('hidden');
+    enterApp();
+    openWelcome();
+  } catch (err){
+    S.pw = null;
+    $('#suErr').textContent = err.message;
+    btn.disabled = false; btn.textContent = 'Crear mi proyecto';
+  }
+};
+function openWelcome(){
+  modal('<div class="modal-h"><h3>¡Bienvenido/a, ' + esc(S.me.name) + '!</h3><button class="btn quiet sm" data-close>Cerrar</button></div><div class="modal-b welcome">' +
+    '<p>Ya está creado <b>' + esc(S.project) + '</b>. Arranca vacío y es solo tuyo: lo que cargues y anotes acá no lo ve nadie de otros proyectos.</p>' +
+    '<p><b>Guardá este link.</b> Es la entrada a tu proyecto (con tu contraseña):</p>' +
+    '<div class="copyline"><input class="input" id="wLink" readonly value="' + esc(projLink()) + '"><button class="btn sm" id="wCopy">Copiar</button></div>' +
+    '<div class="sep"></div>' +
+    '<ol class="steps">' +
+    '<li><div><b>Subí la entrevista a YouTube como “No listado”</b>Así solo la ve quien tenga el link.</div></li>' +
+    '<li><div><b>Cargala con “＋ Agregar entrevista”</b>Arriba a la derecha. Pegás el link del video y, si tenés, la transcripción en .srt.</div></li>' +
+    '<li><div><b>Mirá y anotá</b>Escribí en el cuadro de notas mientras mirás: la nota queda en ese momento del video. Después la bajás en Excel.</div></li>' +
+    '</ol>' +
+    '<p class="small">Cuando quieras repasar todo lo que se puede hacer, tocá “Cómo se usa”.</p>' +
+    '<div style="display:flex;gap:10px;margin-top:18px"><span style="flex:1"></span><button class="btn" id="wHelp">Cómo se usa</button><button class="btn primary" id="wGo">Agregar mi primera entrevista</button></div></div>');
+  $('#wCopy').onclick = () => { const i = $('#wLink'); i.select(); (navigator.clipboard ? navigator.clipboard.writeText(i.value) : Promise.reject()).then(() => toast('Link copiado'), () => { document.execCommand('copy'); toast('Link copiado'); }); };
+  $('#wHelp').onclick = openHelp;
+  $('#wGo').onclick = () => openAdmin();
+}
+
 /* ═════════════ arranque ═════════════ */
 document.title = CONFIG.TITLE; $('#loginTitle').textContent = CONFIG.TITLE;
+try { const sn = JSON.parse(store.get('visor.home') || 'null'); if (sn && sn.project){ S.project = sn.project; } } catch(e){}
+setTitles();
 $('#loginForm').onsubmit = e => { e.preventDefault(); login($('#pw').value.trim()); };
 closeComposer();
 applyView(store.get('visor.view') || 't');
 (function boot(){
   const saved = store.get('visor.pw');
   let snap = null; try { snap = JSON.parse(store.get('visor.home') || 'null'); } catch(e){}
+  if (SIGNUP){ $('#signup').classList.remove('hidden'); return; }
   if (saved && snap && snap.me){ S.pw = saved; applyLogin(snap); enterApp(); login(saved, true, true); }
   else if (saved) login(saved, true);
   else $('#login').classList.remove('hidden');
