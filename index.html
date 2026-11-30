@@ -851,7 +851,7 @@ async function api(action, data){
   }
   if (!j.ok){
     if (j.error === 'proyecto'){ const e = new Error('Este link de proyecto no existe. Revisá que esté completo.'); e.code = 'proyecto'; throw e; }
-    if (j.error === 'auth' && action !== 'login'){ logout(true); }
+    if (j.error === 'auth' && action !== 'login' && S.me && !$('#app').classList.contains('hidden')){ logout(true); }
     const e = new Error(j.error === 'auth' ? 'Esa contraseña no es correcta.' : j.error); e.code = j.error; throw e;
   }
   return j;
@@ -899,6 +899,7 @@ async function login(pw, silent, bg){
 }
 function logout(expired){
   store.del('visor.pw'); S.pw = null; S.cur = null; trClear();
+  if (S.pollT){ clearInterval(S.pollT); S.pollT = null; }
   try { if (S.player && S.player.stopVideo) S.player.stopVideo(); } catch(e){}
   try { history.replaceState(null, '', location.pathname + location.search); } catch(e){}
   closeModal();
@@ -1140,7 +1141,7 @@ function setNotes(list, reps){
   S.lastNotesJson = JSON.stringify(list) + '|' + JSON.stringify(reps || []);
 }
 async function poll(){
-  if (document.hidden || S.busy || !S.me) return;
+  if (document.hidden || S.busy || !S.me || !S.pw || $('#app').classList.contains('hidden')) return;
   if (!S.cur){
     if ($('#home').classList.contains('hidden')) return;
     try { const j = await api('free', { id: '' }); if (!S.cur) updateFree('', j.free); } catch(e){}
