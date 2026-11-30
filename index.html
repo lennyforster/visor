@@ -551,9 +551,11 @@ select.tag.has{background:color-mix(in srgb,var(--tc) 15%,var(--surface));border
   <form class="login-card" id="loginForm" autocomplete="on">
     <div class="lock"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Material privado del documental</div>
     <h1 id="loginTitle">Visor de entrevistas</h1>
-    <p>Escribí tu contraseña para entrar. Todo lo que anotes va a quedar a tu nombre.</p>
+    <p>Escribí tu email y tu contraseña para entrar. Todo lo que anotes va a quedar a tu nombre.</p>
+    <label for="user">Tu email</label>
+    <input class="input" type="email" id="user" autocomplete="username" autofocus style="margin-bottom:16px">
     <label for="pw">Tu contraseña</label>
-    <input class="input" type="password" id="pw" autocomplete="current-password" autofocus required>
+    <input class="input" type="password" id="pw" autocomplete="current-password" required>
     <label class="remember"><input type="checkbox" id="remember" checked> Recordarme en esta computadora</label>
     <button class="btn primary big" id="loginBtn" style="width:100%">Entrar</button>
     <div class="err" id="loginErr"></div>
@@ -569,6 +571,9 @@ select.tag.has{background:color-mix(in srgb,var(--tc) 15%,var(--surface));border
     <input class="input" id="suProject" required maxlength="60" placeholder="Ej: Documental sobre el barrio">
     <label for="suName">Tu nombre</label>
     <input class="input" id="suName" required maxlength="40" autocomplete="given-name" placeholder="Así aparecen tus notas">
+    <label for="suUser">Tu email</label>
+    <input class="input" type="email" id="suUser" required autocomplete="username">
+    <small>Con tu email y tu contraseña entrás siempre desde lennyforster.github.io/visor</small>
     <label for="suPw">Elegí una contraseña</label>
     <input class="input" type="password" id="suPw" required minlength="6" autocomplete="new-password">
     <small>Al menos 6 caracteres. Es la que vas a usar para entrar.</small>
@@ -690,10 +695,11 @@ const API_URL = INJECTED_URL.indexOf('http') === 0 ? INJECTED_URL : CONFIG.API_U
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2));
-// Proyecto: sin ?p= es el proyecto original; con ?p=… es el de otra persona (todo lo guardado acá va aparte)
+// Proyecto: vacío = el proyecto original; si no, el de la cuenta que entró (lo guardado en esta compu va aparte)
 const QS = new URLSearchParams(location.search);
-let PROJ = /^[a-z0-9]{6,20}$/.test(QS.get('p') || '') ? QS.get('p') : '';
-const SIGNUP = PROJ ? '' : (QS.get('nuevo') || '');
+let PROJ = ''; try { PROJ = /^[a-z0-9]{6,20}$/.test(localStorage.getItem('visor.proj') || '') ? localStorage.getItem('visor.proj') : ''; } catch(e){}
+const SIGNUP = QS.get('nuevo') || '';
+function setProj(p){ PROJ = p || ''; try { if (PROJ) localStorage.setItem('visor.proj', PROJ); else localStorage.removeItem('visor.proj'); } catch(e){} }
 const sk = k => PROJ && k.indexOf('visor.') === 0 ? 'visor.' + PROJ + '.' + k.slice(6) : k;
 const store = {
   get(k){ try { return localStorage.getItem(sk(k)); } catch(e){ return null; } },
@@ -867,7 +873,9 @@ async function login(pw, silent, bg){
   const btn = $('#loginBtn');
   if (!bg){ btn.disabled = true; btn.textContent = 'Entrando…'; $('#loginErr').textContent = ''; }
   try {
-    const j = await api('login');
+    const user = bg || silent ? '' : $('#user').value.trim();
+    const j = await api('login', user ? { user } : {});
+    if (!bg && !silent) setProj(j.p);
     if ($('#remember').checked || silent) store.set('visor.pw', pw);
     applyLogin(j);
     store.set('visor.home', JSON.stringify({ me: j.me, project: j.project, users: j.users, interviews: j.interviews, tags: j.tags, free: j.free }));
@@ -887,6 +895,7 @@ function logout(expired){
   closeModal();
   $('#app').classList.add('hidden');
   $('#login').classList.remove('hidden'); $('#pw').value = '';
+  setProj(''); S.project = ''; setTitles();
   $('#loginErr').textContent = expired ? 'Tu contraseña cambió. Escribí la nueva para entrar.' : '';
 }
 function enterApp(){
@@ -2608,19 +2617,18 @@ $('#logout').onclick = () => logout(false);
 function setTitles(){
   document.title = S.project ? S.project + ' · ' + CONFIG.TITLE : CONFIG.TITLE;
   $('#loginTitle').textContent = S.project || CONFIG.TITLE;
-  if (PROJ) $('#login .lock').lastChild.textContent = 'Material privado del proyecto';
+  $('#login .lock').lastChild.textContent = PROJ ? 'Material privado del proyecto' : 'Material privado';
   if (!S.cur && $('#topTitle')) $('#topTitle').textContent = S.project || CONFIG.TITLE;
 }
-const projLink = () => location.origin + location.pathname + '?p=' + PROJ;
 $('#signupForm').onsubmit = async e => {
   e.preventDefault();
   const btn = $('#suBtn'), pw = $('#suPw').value.trim();
   btn.disabled = true; btn.textContent = 'Creando tu proyecto…'; $('#suErr').textContent = '';
   try {
     S.pw = pw;
-    const j = await api('signup', { code: SIGNUP, project: $('#suProject').value.trim(), name: $('#suName').value.trim(), pw });
-    PROJ = j.p;
-    try { history.replaceState(null, '', location.pathname + '?p=' + PROJ); } catch(e){}
+    const j = await api('signup', { code: SIGNUP, user: $('#suUser').value.trim(), project: $('#suProject').value.trim(), name: $('#suName').value.trim(), pw });
+    setProj(j.p);
+    try { history.replaceState(null, '', location.pathname); } catch(e){}
     store.set('visor.pw', pw);
     applyLogin(j);
     store.set('visor.home', JSON.stringify({ me: j.me, project: j.project, users: j.users, interviews: j.interviews, tags: j.tags, free: j.free }));
@@ -2636,17 +2644,14 @@ $('#signupForm').onsubmit = async e => {
 function openWelcome(){
   modal('<div class="modal-h"><h3>¡Bienvenido/a, ' + esc(S.me.name) + '!</h3><button class="btn quiet sm" data-close>Cerrar</button></div><div class="modal-b welcome">' +
     '<p>Ya está creado <b>' + esc(S.project) + '</b>. Arranca vacío y es solo tuyo: lo que cargues y anotes acá no lo ve nadie de otros proyectos.</p>' +
-    '<p><b>Guardá este link.</b> Es la entrada a tu proyecto (con tu contraseña):</p>' +
-    '<div class="copyline"><input class="input" id="wLink" readonly value="' + esc(projLink()) + '"><button class="btn sm" id="wCopy">Copiar</button></div>' +
     '<div class="sep"></div>' +
     '<ol class="steps">' +
     '<li><div><b>Subí la entrevista a YouTube como “No listado”</b>Así solo la ve quien tenga el link.</div></li>' +
     '<li><div><b>Cargala con “＋ Agregar entrevista”</b>Arriba a la derecha. Pegás el link del video y, si tenés, la transcripción en .srt.</div></li>' +
     '<li><div><b>Mirá y anotá</b>Escribí en el cuadro de notas mientras mirás: la nota queda en ese momento del video. Después la bajás en Excel.</div></li>' +
     '</ol>' +
-    '<p class="small">Cuando quieras repasar todo lo que se puede hacer, tocá “Cómo se usa”.</p>' +
+    '<p class="small">Para volver a entrar, desde cualquier compu: lennyforster.github.io/visor, con tu email y tu contraseña. Para repasar todo lo que se puede hacer, tocá “Cómo se usa”.</p>' +
     '<div style="display:flex;gap:10px;margin-top:18px"><span style="flex:1"></span><button class="btn" id="wHelp">Cómo se usa</button><button class="btn primary" id="wGo">Agregar mi primera entrevista</button></div></div>');
-  $('#wCopy').onclick = () => { const i = $('#wLink'); i.select(); (navigator.clipboard ? navigator.clipboard.writeText(i.value) : Promise.reject()).then(() => toast('Link copiado'), () => { document.execCommand('copy'); toast('Link copiado'); }); };
   $('#wHelp').onclick = openHelp;
   $('#wGo').onclick = () => openAdmin();
 }
