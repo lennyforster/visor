@@ -63,6 +63,7 @@ button{cursor:pointer}
 .remember{display:flex;align-items:center;gap:8px;margin:14px 0 22px;color:var(--muted);font-weight:400!important}
 .remember input{width:18px;height:18px;accent-color:var(--accent)}
 .err{color:var(--danger);min-height:22px;margin-top:12px;font-size:15px}
+.swap{margin:18px 0 0!important;text-align:center;font-size:15px}
 .signup-card label{margin-top:16px}
 .signup-card label:first-of-type{margin-top:0}
 .signup-card small{display:block;color:var(--muted);font-size:13px;margin-top:6px}
@@ -559,26 +560,33 @@ select.tag.has{background:color-mix(in srgb,var(--tc) 15%,var(--surface));border
     <label class="remember"><input type="checkbox" id="remember" checked> Recordarme en esta computadora</label>
     <button class="btn primary big" id="loginBtn" style="width:100%">Entrar</button>
     <div class="err" id="loginErr"></div>
+    <p class="swap">¿No tenés cuenta? <button type="button" class="link" id="toReg">Creá una</button></p>
   </form>
 </section>
 
 <section id="signup" class="hidden">
-  <form class="login-card signup-card" id="signupForm" autocomplete="on">
-    <div class="lock"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>Proyecto nuevo</div>
-    <h1>Visor de entrevistas</h1>
-    <p>Creá tu proyecto. Arranca vacío y es solo tuyo: nadie más ve lo que cargues.</p>
-    <label for="suProject">Nombre del proyecto</label>
-    <input class="input" id="suProject" required maxlength="60" placeholder="Ej: Documental sobre el barrio">
-    <label for="suName">Tu nombre</label>
-    <input class="input" id="suName" required maxlength="40" autocomplete="given-name" placeholder="Así aparecen tus notas">
+  <form class="login-card signup-card" id="regForm" autocomplete="on">
+    <h1>Creá tu cuenta</h1>
+    <p>Es gratis. Después creás tu proyecto, que arranca vacío y es solo tuyo.</p>
     <label for="suUser">Tu email</label>
     <input class="input" type="email" id="suUser" required autocomplete="username">
-    <small>Con tu email y tu contraseña entrás siempre desde lennyforster.github.io/visor</small>
+    <label for="suName">Tu nombre</label>
+    <input class="input" id="suName" required maxlength="40" autocomplete="given-name" placeholder="Así aparecen tus notas">
     <label for="suPw">Elegí una contraseña</label>
     <input class="input" type="password" id="suPw" required minlength="6" autocomplete="new-password">
-    <small>Al menos 6 caracteres. Es la que vas a usar para entrar.</small>
-    <button class="btn primary big" id="suBtn" style="width:100%;margin-top:22px">Crear mi proyecto</button>
+    <small>Al menos 6 caracteres.</small>
+    <button class="btn primary big" id="suBtn" style="width:100%;margin-top:22px">Crear cuenta</button>
     <div class="err" id="suErr"></div>
+    <p class="swap">¿Ya tenés cuenta? <button type="button" class="link" id="toLogin">Entrá</button></p>
+  </form>
+  <form class="login-card signup-card hidden" id="projForm">
+    <h1 id="projHi">Creá tu proyecto</h1>
+    <p>Todavía no tenés ningún proyecto. Ponele nombre y listo: arranca vacío y nadie más ve lo que cargues.</p>
+    <label for="suProject">Nombre del proyecto</label>
+    <input class="input" id="suProject" required maxlength="60" placeholder="Ej: Documental sobre el barrio">
+    <button class="btn primary big" id="prBtn" style="width:100%;margin-top:22px">Crear proyecto</button>
+    <div class="err" id="prErr"></div>
+    <p class="swap"><button type="button" class="link" id="prOut">Salir</button></p>
   </form>
 </section>
 
@@ -698,7 +706,6 @@ const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'n' + Date.now().to
 // Proyecto: vacío = el proyecto original; si no, el de la cuenta que entró (lo guardado en esta compu va aparte)
 const QS = new URLSearchParams(location.search);
 let PROJ = ''; try { PROJ = /^[a-z0-9]{6,20}$/.test(localStorage.getItem('visor.proj') || '') ? localStorage.getItem('visor.proj') : ''; } catch(e){}
-const SIGNUP = QS.get('nuevo') || '';
 function setProj(p){ PROJ = p || ''; try { if (PROJ) localStorage.setItem('visor.proj', PROJ); else localStorage.removeItem('visor.proj'); } catch(e){} }
 const sk = k => PROJ && k.indexOf('visor.') === 0 ? 'visor.' + PROJ + '.' + k.slice(6) : k;
 const store = {
@@ -873,9 +880,11 @@ async function login(pw, silent, bg){
   const btn = $('#loginBtn');
   if (!bg){ btn.disabled = true; btn.textContent = 'Entrando…'; $('#loginErr').textContent = ''; }
   try {
-    const user = bg || silent ? '' : $('#user').value.trim();
+    let user = '';
+    try { user = bg || silent ? (localStorage.getItem('visor.user') || '') : $('#user').value.trim(); } catch(e){}
     const j = await api('login', user ? { user } : {});
-    if (!bg && !silent) setProj(j.p);
+    if (j.needsProject){ S.acct = { user, name: j.me.name }; try { localStorage.setItem('visor.user', user); } catch(e){} store.set('visor.pw', pw); showScreen('proj'); return; }
+    if (!bg && !silent){ setProj(j.p); try { if (user) localStorage.setItem('visor.user', user); else localStorage.removeItem('visor.user'); } catch(e){} }
     if ($('#remember').checked || silent) store.set('visor.pw', pw);
     applyLogin(j);
     store.set('visor.home', JSON.stringify({ me: j.me, project: j.project, users: j.users, interviews: j.interviews, tags: j.tags, free: j.free }));
@@ -895,7 +904,9 @@ function logout(expired){
   closeModal();
   $('#app').classList.add('hidden');
   $('#login').classList.remove('hidden'); $('#pw').value = '';
-  setProj(''); S.project = ''; setTitles();
+  setProj(''); S.project = ''; S.acct = null; setTitles();
+  try { localStorage.removeItem('visor.user'); } catch(e){}
+  showScreen('login');
   $('#loginErr').textContent = expired ? 'Tu contraseña cambió. Escribí la nueva para entrar.' : '';
 }
 function enterApp(){
@@ -2620,26 +2631,48 @@ function setTitles(){
   $('#login .lock').lastChild.textContent = PROJ ? 'Material privado del proyecto' : 'Material privado';
   if (!S.cur && $('#topTitle')) $('#topTitle').textContent = S.project || CONFIG.TITLE;
 }
-$('#signupForm').onsubmit = async e => {
+function showScreen(w){
+  $('#login').classList.toggle('hidden', w !== 'login');
+  $('#signup').classList.toggle('hidden', w !== 'reg' && w !== 'proj');
+  $('#regForm').classList.toggle('hidden', w !== 'reg');
+  $('#projForm').classList.toggle('hidden', w !== 'proj');
+  if (w !== 'login' && w !== 'reg' && w !== 'proj') return;
+  $('#app').classList.add('hidden');
+  if (w === 'proj'){ $('#projHi').textContent = S.acct && S.acct.name ? 'Hola, ' + S.acct.name.split(' ')[0] + '. Creá tu proyecto' : 'Creá tu proyecto'; setTimeout(() => $('#suProject').focus(), 50); }
+  if (w === 'reg'){ if ($('#user').value) $('#suUser').value = $('#user').value; setTimeout(() => $('#suUser').focus(), 50); }
+}
+$('#toReg').onclick = () => showScreen('reg');
+$('#toLogin').onclick = () => showScreen('login');
+$('#prOut').onclick = () => logout(false);
+async function busyBtn(btn, label, err, fn){
+  const old = btn.textContent; btn.disabled = true; btn.textContent = label; err.textContent = '';
+  try { await fn(); } catch (e){ err.textContent = e.message; } finally { btn.disabled = false; btn.textContent = old; }
+}
+$('#regForm').onsubmit = e => {
   e.preventDefault();
-  const btn = $('#suBtn'), pw = $('#suPw').value.trim();
-  btn.disabled = true; btn.textContent = 'Creando tu proyecto…'; $('#suErr').textContent = '';
-  try {
-    S.pw = pw;
-    const j = await api('signup', { code: SIGNUP, user: $('#suUser').value.trim(), project: $('#suProject').value.trim(), name: $('#suName').value.trim(), pw });
+  busyBtn($('#suBtn'), 'Creando tu cuenta…', $('#suErr'), async () => {
+    const user = $('#suUser').value.trim(), pw = $('#suPw').value.trim();
+    S.pw = pw; setProj('');
+    try { await api('register', { user, name: $('#suName').value.trim(), pw }); } catch (e){ S.pw = null; throw e; }
+    S.acct = { user, name: $('#suName').value.trim() };
+    try { localStorage.setItem('visor.user', user); } catch(e){}
+    store.set('visor.pw', S.pw);
+    showScreen('proj');
+  });
+};
+$('#projForm').onsubmit = e => {
+  e.preventDefault();
+  busyBtn($('#prBtn'), 'Creando tu proyecto… (tarda unos segundos)', $('#prErr'), async () => {
+    const j = await api('createProject', { user: S.acct.user, project: $('#suProject').value.trim() });
+    store.del('visor.pw');
     setProj(j.p);
-    try { history.replaceState(null, '', location.pathname); } catch(e){}
-    store.set('visor.pw', pw);
+    store.set('visor.pw', S.pw);
     applyLogin(j);
     store.set('visor.home', JSON.stringify({ me: j.me, project: j.project, users: j.users, interviews: j.interviews, tags: j.tags, free: j.free }));
     $('#signup').classList.add('hidden');
     enterApp();
     openWelcome();
-  } catch (err){
-    S.pw = null;
-    $('#suErr').textContent = err.message;
-    btn.disabled = false; btn.textContent = 'Crear mi proyecto';
-  }
+  });
 };
 function openWelcome(){
   modal('<div class="modal-h"><h3>¡Bienvenido/a, ' + esc(S.me.name) + '!</h3><button class="btn quiet sm" data-close>Cerrar</button></div><div class="modal-b welcome">' +
@@ -2666,7 +2699,6 @@ applyView(store.get('visor.view') || 't');
 (function boot(){
   const saved = store.get('visor.pw');
   let snap = null; try { snap = JSON.parse(store.get('visor.home') || 'null'); } catch(e){}
-  if (SIGNUP){ $('#signup').classList.remove('hidden'); return; }
   if (saved && snap && snap.me){ S.pw = saved; applyLogin(snap); enterApp(); login(saved, true, true); }
   else if (saved) login(saved, true);
   else $('#login').classList.remove('hidden');
