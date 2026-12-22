@@ -152,12 +152,33 @@ button{cursor:pointer}
 .thumb .pips{position:absolute;right:10px;bottom:12px;display:flex;gap:4px}
 .thumb .pips i{width:10px;height:10px;border-radius:50%;border:2px solid rgba(255,255,255,.9)}
 .thumb .noimg{font-size:14px;font-weight:600;color:var(--faint)}
+/* carpetas */
+.fbar{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;margin:0 0 22px}
+.crumbs{display:flex;align-items:center;flex-wrap:wrap;gap:4px;flex:1 1 auto;min-width:0;font-size:16px;color:var(--faint)}
+.crumbs button{border:0;background:none;border-radius:8px;padding:5px 9px;margin-left:-4px;font-weight:600;color:var(--muted);text-align:left;overflow-wrap:anywhere}
+.crumbs button:hover{color:var(--accent);background:var(--sunk)}
+.fbar .fbtns{display:flex;gap:8px;margin-left:auto}
+.fgrid{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px 20px}
+.fcard{position:relative;display:flex;align-items:center;gap:14px;min-width:0;padding:14px 16px;background:var(--surface);border:1px solid var(--line);border-radius:14px}
+.fcard:hover{border-color:var(--accent)}
+.fcard svg{flex:none;width:30px;height:30px;color:var(--accent)}
+.fcard .ftx{min-width:0;flex:1}
+.fcard .ivopen{font-size:17px;overflow-wrap:anywhere}
+.fcard .ftx small{display:block;color:var(--muted);font-size:14px;margin-top:2px}
+.fcard .fedit{position:relative;z-index:2;flex:none;opacity:0;transition:opacity .15s}
+.fcard:hover .fedit,.fedit:focus-visible{opacity:1}
+@media (hover:none){ .fcard .fedit{opacity:1} }
+.fcard.over,.crumbs button.over{outline:2px solid var(--accent);outline-offset:-1px;background:var(--accent-soft)}
+.dragged{opacity:.45}
+.ivgrid .home-empty{grid-column:1/-1}
+.hero h2{overflow-wrap:anywhere}
+.hero h2.long{font-size:clamp(32px,4vw,52px);line-height:1.02}
 /* miniatura de YouTube */
 .thumb{position:relative;aspect-ratio:16/9;border-radius:9px;overflow:hidden;background:var(--sunk);display:grid;place-items:center;color:var(--faint);font-size:13px}
 .thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .thumb .bar{position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(255,255,255,.35)}
 .thumb .bar i{display:block;height:100%;background:var(--accent)}
-@media (max-width:620px){ #home{padding:24px 16px 48px} .ivgrid{grid-template-columns:1fr 1fr;gap:20px 12px} .ivopen{font-size:16px} }
+@media (max-width:620px){ #home{padding:24px 16px 48px} .ivgrid{grid-template-columns:1fr 1fr;gap:20px 12px} .fgrid{grid-template-columns:1fr} .ivopen{font-size:16px} }
 @media (max-width:420px){ .ivgrid{grid-template-columns:1fr} }
 .btn.quiet.danger{color:var(--danger)}
 .btn.quiet.danger:hover{background:var(--danger-soft)}
@@ -630,7 +651,7 @@ select.tag.has{background:color-mix(in srgb,var(--tc) 15%,var(--surface));border
 <!-- ───────── APP ───────── -->
 <section id="app" class="hidden">
   <header class="top">
-    <button class="btn sm hidden" id="backBtn">← Todas las entrevistas</button>
+    <button class="btn sm hidden" id="backBtn">← Entrevistas</button>
     <div class="title" id="topTitle">Entrevistas</div>
     <div class="spacer"></div>
     <div class="viewsw hidden" id="viewSw" title="Cambiar cómo se ve la entrevista"><button data-v="t">Con transcripción</button><button data-v="n">Solo notas</button></div>
@@ -661,6 +682,7 @@ select.tag.has{background:color-mix(in srgb,var(--tc) 15%,var(--surface));border
         <input class="input hfilter hidden" id="hFilter" type="search" aria-label="Buscar en esta sección">
         <form class="gsearch" id="gsForm"><input class="input" id="gq" type="search" placeholder="Buscar en todas las entrevistas"><button class="btn primary">Buscar</button></form>
       </div>
+      <div id="fbar" class="fbar hidden"></div>
       <div id="ivlist" class="ivgrid"></div>
       <div id="results" class="hidden"></div>
       <div class="free hidden" id="freeHome"></div>
@@ -876,7 +898,7 @@ async function api(action, data){
   } else {
     if (!API_URL) throw new Error('Falta configurar la dirección del servidor.');
     // Si se corta la conexión, reintenta solo (únicamente lo que no duplica datos)
-    const safe = /^(login|team|open|notes|search|starred|saveNote|free|saveFree|setSpeaker|fixCue)$/.test(action);
+    const safe = /^(login|team|open|notes|search|starred|saveNote|free|saveFree|setSpeaker|fixCue|saveFolder|moveInterview)$/.test(action);
     for (let i = 0; ; i++){
       try {
         const r = await fetch(API_URL, { method: 'POST', body: JSON.stringify(payload), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow' });
@@ -910,6 +932,7 @@ function applyLogin(j){
   const old = S.interviews || [];
   // se mantienen los mismos objetos (la entrevista abierta sigue siendo la misma)
   S.interviews = (j.interviews || []).map(n => { const o = old.find(x => x.id === n.id); return o ? Object.assign(o, n) : n; });
+  S.folders = j.folders || [];
   S.tags = j.tags || [];
   setFree('', j.free || []); S.freeJson[''] = JSON.stringify(j.free || []);
   S.colors = {}; S.users.forEach(u => S.colors[u.name] = u.color);
@@ -917,18 +940,19 @@ function applyLogin(j){
 // bg = ya se mostró lo guardado en esta computadora y esto actualiza por detrás
 async function login(pw, silent, bg){
   S.pw = pw;
-  const btn = $('#loginBtn');
+  const btn = $('#loginBtn'), fver = S.fver;
   if (!bg){ btn.disabled = true; btn.textContent = 'Entrando…'; $('#loginErr').textContent = ''; }
   try {
     let user = '';
     try { user = bg || silent ? (localStorage.getItem('visor.user') || '') : $('#user').value.trim(); } catch(e){}
     const j = await api('login', user ? { user } : {});
     if (S.pw !== pw) return; // saliste o cambiaste la contraseña mientras esperaba la respuesta
+    if (bg && S.fver !== fver) return login(pw, silent, bg); // moviste algo de carpeta mientras tanto: esta respuesta ya es vieja
     if (j.needsProject){ S.acct = { user, name: j.me.name }; try { localStorage.setItem('visor.user', user); } catch(e){} store.set('visor.pw', pw); showScreen('proj'); return; }
     if (!bg && !silent){ setProj(j.p); try { if (user) localStorage.setItem('visor.user', user); else localStorage.removeItem('visor.user'); } catch(e){} }
     if ($('#remember').checked || silent) store.set('visor.pw', pw);
     applyLogin(j);
-    store.set('visor.home', JSON.stringify({ me: j.me, project: j.project, users: j.users, interviews: j.interviews, tags: j.tags, free: j.free }));
+    store.set('visor.home', JSON.stringify({ me: j.me, project: j.project, users: j.users, interviews: j.interviews, tags: j.tags, free: j.free, folders: j.folders }));
     if (!bg) enterApp();
     else { accountBtns(); if (!S.cur) renderHome(); }
   } catch (e){
@@ -943,7 +967,7 @@ async function login(pw, silent, bg){
 function logout(expired){
   // no queda ninguna contraseña guardada en esta compu, tampoco de otros proyectos
   try { Object.keys(localStorage).filter(k => /^visor\.([a-z0-9]{6,20}\.)?pw$/.test(k)).forEach(k => localStorage.removeItem(k)); } catch(e){}
-  S.pw = null; S.cur = null; trClear();
+  S.pw = null; S.cur = null; S.folder = ''; S.folders = []; trClear();
   if (S.pollT){ clearInterval(S.pollT); S.pollT = null; }
   try { if (S.player && S.player.stopVideo) S.player.stopVideo(); } catch(e){}
   try { history.replaceState(null, '', location.pathname + location.search); } catch(e){}
@@ -973,6 +997,7 @@ function enterApp(){
 function showHome(){
   savePos(); closeSpkPop(); closeThrPop();
   if (S.player && S.playerReady){ try { S.player.pauseVideo(); } catch(e){} }
+  if (S.cur) S.folder = folderOf(S.cur);   // se vuelve a la carpeta donde está la entrevista
   S.cur = null; try { history.replaceState(null, '', location.pathname + location.search); } catch(e){}
   $('#work').classList.add('hidden'); $('#home').classList.remove('hidden'); $('#viewSw').classList.add('hidden');
   $('#homeNav').classList.remove('hidden'); $('#topSep').classList.remove('hidden');
@@ -981,14 +1006,22 @@ function showHome(){
 }
 function renderHome(){
   renderFree('');
-  const list = S.interviews;
-  if (S.hv === 'list') $('#ivCount').textContent = list.length || '';
-  if (!list.length){
+  if (S.folder && !folderById(S.folder)) S.folder = '';
+  const here = S.folder || '', subs = foldersIn(here);
+  const list = S.interviews.filter(iv => folderOf(iv) === here);
+  if (S.hv === 'list') listTitle();
+  renderFolderBar();
+  if (here && !list.length && !subs.length){
+    $('#ivlist').innerHTML = '<div class="home-empty"><b>Esta carpeta está vacía</b>' +
+      (S.me.admin ? 'Para traer una entrevista, arrastrala hasta la carpeta o elegí la carpeta desde “Editar”, en la entrevista.' : 'Cuando haya entrevistas, aparecen acá.') + '</div>';
+    return;
+  }
+  if (!S.interviews.length && !subs.length){
     $('#ivlist').innerHTML = '<div class="home-empty"><b>Todavía no hay entrevistas</b>' +
       (S.me.admin ? 'Cargá la primera con “＋ Agregar entrevista”, acá arriba.' : 'Cuando estén cargadas, aparecen acá.') + '</div>';
     return;
   }
-  $('#ivlist').innerHTML = list.map(iv => {
+  $('#ivlist').innerHTML = (subs.length ? '<div class="fgrid">' + subs.map(folderHtml).join('') + '</div>' : '') + list.map(iv => {
     const counts = Object.entries(iv.counts || {}).filter(([,n]) => n > 0);
     const pos = parseFloat(store.get('visor.pos.' + iv.id)) || 0;
     const notes = counts.length ? counts.map(([who,n]) => '<span><i class="dot" style="background:' + esc(colorOf(who)) + '"></i>' + esc(who === S.me.name ? 'Vos' : who) + ' · ' + n + '</span>').join('') : '<span>Sin notas todavía</span>';
@@ -997,17 +1030,144 @@ function renderHome(){
       (pos > 5 ? '<span class="resume">▶ Seguir en ' + fmtShort(pos) + '</span>' : '') +
       (counts.length ? '<span class="pips">' + counts.map(([who]) => '<i style="background:' + esc(colorOf(who)) + '"></i>').join('') + '</span>' : '') +
       (pos > 5 && dur ? '<span class="bar"><i style="width:' + Math.min(100, pos / dur * 100).toFixed(1) + '%"></i></span>' : '') + '</div>';
-    return '<div class="ivcard" data-id="' + esc(iv.id) + '">' + thumb +
+    return '<div class="ivcard" data-id="' + esc(iv.id) + '"' + (S.me.admin ? ' draggable="true"' : '') + '>' + thumb +
       '<div class="ivbody"><button class="ivopen">' + esc(iv.title) + '</button><span class="meta">' + notes +
       (iv.stars ? '<span>★ ' + iv.stars + '</span>' : '') + '</span></div>' +
       (S.me.admin ? '<button class="ivedit" title="Cambiar nombre, video o transcripción">Editar</button>' : '') + '</div>';
   }).join('');
 }
 $('#ivlist').addEventListener('click', e => {
+  const f = e.target.closest('.fcard');
+  if (f){ if (e.target.closest('.fedit')) openFolderForm(f.dataset.fid); else goFolder(f.dataset.fid); return; }
   const c = e.target.closest('.ivcard'); if (!c) return;
   if (e.target.closest('.ivedit')){ openAdmin(c.dataset.id); return; }
   openInterview(c.dataset.id);
 });
+
+/* ═════════════ inicio: carpetas ═════════════ */
+// Cada entrevista está en una carpeta o suelta en el inicio (''). Las carpetas pueden ir una adentro de otra.
+S.folders = []; S.folder = ''; S.fver = 0; S.drag = null;
+const folderById = id => S.folders.find(f => f.id === id);
+const folderOf = iv => folderById(iv.folder) ? iv.folder : '';
+const folderUp = f => folderById(f.parent) ? f.parent : '';
+const byName = (a, b) => a.name.localeCompare(b.name, 'es', { numeric: true, sensitivity: 'base' });
+const foldersIn = id => S.folders.filter(f => folderUp(f) === id).sort(byName);
+// De la de más afuera a la carpeta misma
+function folderPath(id){
+  const out = [];
+  for (let f = folderById(id); f && !out.includes(f); f = folderById(f.parent)) out.unshift(f);
+  return out;
+}
+const isInside = (id, top) => folderPath(id).some(f => f.id === top);
+const ivsInside = id => S.interviews.filter(iv => isInside(folderOf(iv), id)).length;
+function listTitle(){
+  const f = folderById(S.folder), h = $('#hTitle');
+  $('#hTitleTx').textContent = f ? f.name : HV.list;
+  h.classList.toggle('long', !!f && f.name.length > 14);
+  setHCount(f ? ivsInside(f.id) : S.interviews.length);
+}
+function goFolder(id){ S.folder = id || ''; renderHome(); $('#home').scrollTop = 0; }
+const FOLDER_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h3.6c.7 0 1.3.3 1.8.8L12.2 6h6.3A2.5 2.5 0 0 1 21 8.5V17a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17z"/></svg>';
+function folderHtml(f){
+  const n = ivsInside(f.id), k = foldersIn(f.id).length;
+  const sub = [n ? plural(n, 'entrevista', 'entrevistas') : '', k ? plural(k, 'carpeta', 'carpetas') : ''].filter(Boolean).join(' · ') || 'Vacía';
+  return '<div class="fcard" data-fid="' + esc(f.id) + '" data-drop="' + esc(f.id) + '"' + (S.me.admin ? ' draggable="true"' : '') + '>' + FOLDER_SVG +
+    '<div class="ftx"><button class="ivopen">' + esc(f.name) + '</button><small>' + sub + '</small></div>' +
+    (S.me.admin ? '<button class="btn sm fedit" title="Cambiar nombre, mover o quitar la carpeta">Editar</button>' : '') + '</div>';
+}
+function renderFolderBar(){
+  const path = folderPath(S.folder), bar = $('#fbar');
+  bar.innerHTML = '<nav class="crumbs" aria-label="Carpetas">' + (path.length ? '<button data-go="" data-drop="">← ' + HV.list + '</button>' +
+      path.slice(0, -1).map(f => '<span>/</span><button data-go="' + esc(f.id) + '" data-drop="' + esc(f.id) + '">' + esc(f.name) + '</button>').join('') : '') + '</nav>' +
+    (S.me.admin ? '<div class="fbtns">' + (path.length ? '<button class="btn quiet sm" data-fedit>Editar carpeta</button>' : '') + '<button class="btn sm" data-fnew>＋ Nueva carpeta</button></div>' : '');
+  bar.classList.toggle('hidden', S.hv !== 'list' || (!path.length && !S.me.admin));
+}
+$('#fbar').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.go != null) goFolder(b.dataset.go);
+  else openFolderForm(b.dataset.fedit != null ? S.folder : '');
+});
+// Respuesta del servidor: qué carpetas hay y en cuál está cada entrevista
+function applyPlaces(j){
+  S.fver++;
+  S.folders = j.folders || [];
+  S.interviews.forEach(iv => { if (iv.id in j.at) iv.folder = j.at[iv.id]; });
+  try { const h = JSON.parse(store.get('visor.home')); h.folders = S.folders; h.interviews.forEach(iv => { if (iv.id in j.at) iv.folder = j.at[iv.id]; }); store.set('visor.home', JSON.stringify(h)); } catch(e){}
+  if (!S.cur) renderHome();
+}
+// Lista de carpetas para elegir, con el camino completo. skip = esa y lo que tiene adentro no se ofrecen
+function folderOptions(sel, skip){
+  const rows = [];
+  (function add(id, pre){ foldersIn(id).forEach(f => { if (f.id === skip) return; rows.push([f.id, pre + f.name]); add(f.id, pre + f.name + ' / '); }); })('', '');
+  return '<option value="">' + HV.list + ' (sin carpeta)</option>' + rows.map(([id, tx]) => '<option value="' + esc(id) + '"' + (id === sel ? ' selected' : '') + '>' + esc(tx) + '</option>').join('');
+}
+function openFolderForm(id){
+  const f = id ? folderById(id) : null; if (id && !f) return;
+  const newId = 'c' + uid().replace(/-/g, '').slice(0, 12), sel = f ? folderUp(f) : S.folder;
+  const opts = folderOptions(sel, id).replace(' (sin carpeta)', '');
+  modal('<div class="modal-h"><h3>' + (f ? 'Editar carpeta' : 'Nueva carpeta') + '</h3><button class="btn quiet sm" data-close>Cerrar</button></div><div class="modal-b"><form id="foForm">' +
+    '<label class="field"><span>Nombre</span><input class="input" name="name" required maxlength="80" value="' + esc(f ? f.name : '') + '" placeholder="Ej: Familia"></label>' +
+    (S.folders.length > (f ? 1 : 0) ? '<label class="field"><span>Adentro de</span><select class="input" name="parent">' + opts + '</select></label>' : '') +
+    '<div class="err" id="foErr"></div><div style="display:flex;gap:10px;align-items:center;margin-top:8px">' +
+      (f ? '<button type="button" class="btn quiet danger" id="foDel">Quitar carpeta</button>' : '') +
+      '<span style="flex:1"></span><button type="button" class="btn" data-close>Cancelar</button><button class="btn primary" id="foSave">' + (f ? 'Guardar cambios' : 'Crear carpeta') + '</button></div></form></div>');
+  const form = $('#foForm'); form.name.focus();
+  form.onsubmit = e => {
+    e.preventDefault();
+    const item = { id: f ? f.id : newId, name: form.name.value.trim(), parent: form.parent ? form.parent.value : '' };
+    if (!item.name){ $('#foErr').textContent = 'Poné un nombre.'; return; }
+    busyBtn($('#foSave'), 'Guardando…', $('#foErr'), async () => {
+      applyPlaces(await tracked(() => api('saveFolder', { item })));
+      if (document.contains(form)) closeModal();
+      toast(f ? 'Cambios guardados' : 'Carpeta creada');
+    });
+  };
+  if (f) $('#foDel').onclick = () => {
+    const b = $('#foDel');
+    if (!b.classList.contains('confirm')){ b.classList.add('confirm'); b.textContent = '¿Quitarla? Lo de adentro no se borra'; return; }
+    busyBtn(b, 'Quitando…', $('#foErr'), async () => {
+      const up = folderUp(f);
+      const j = await tracked(() => api('deleteFolder', { id: f.id }));
+      if (S.folder === f.id) S.folder = up;
+      applyPlaces(j);
+      if (document.contains(form)) closeModal();
+      toast('Carpeta quitada. Lo que tenía adentro quedó en ' + (up ? '“' + folderById(up).name + '”' : HV.list));
+    });
+  };
+}
+// Arrastrar una entrevista o una carpeta hasta otra carpeta (o hasta el camino de arriba, para sacarla)
+function canDrop(to){
+  const d = S.drag; if (!d) return false;
+  if (d.fid) return folderUp(folderById(d.fid)) !== to && !isInside(to, d.fid);
+  return folderOf(S.interviews.find(i => i.id === d.iv)) !== to;
+}
+async function dropOn(to){
+  const d = S.drag, where = to ? '“' + folderById(to).name + '”' : HV.list;
+  toast('Moviendo a ' + where + '…');
+  try {
+    const f = d.fid && folderById(d.fid);
+    applyPlaces(await tracked(() => f ? api('saveFolder', { item: { id: f.id, name: f.name, parent: to } }) : api('moveInterview', { id: d.iv, folder: to })));
+    toast('Quedó en ' + where);
+  } catch (err){ toast('No se pudo mover: ' + err.message, true); }
+}
+(function(){
+  const home = $('#home'), clear = () => home.querySelectorAll('.over').forEach(x => x.classList.remove('over'));
+  home.addEventListener('dragstart', e => {
+    const c = e.target.closest && e.target.closest('.ivcard,.fcard'); if (!c || !S.me.admin) return;
+    S.drag = c.dataset.fid ? { fid: c.dataset.fid } : { iv: c.dataset.id };
+    e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', c.querySelector('.ivopen').textContent);
+    c.classList.add('dragged');
+  });
+  home.addEventListener('dragover', e => {
+    const t = e.target.closest('[data-drop]'); clear();
+    if (t && canDrop(t.dataset.drop)){ e.preventDefault(); e.dataTransfer.dropEffect = 'move'; t.classList.add('over'); }
+  });
+  home.addEventListener('drop', e => {
+    const t = e.target.closest('[data-drop]'); clear();
+    if (t && canDrop(t.dataset.drop)){ e.preventDefault(); dropOn(t.dataset.drop); }
+  });
+  home.addEventListener('dragend', () => { clear(); S.drag = null; home.querySelectorAll('.dragged').forEach(x => x.classList.remove('dragged')); });
+})();
 
 /* ═════════════ inicio: secciones ═════════════ */
 // Entrevistas (la lista), Momentos clave, Notas sueltas, Archivo, Hilos y los resultados de la búsqueda general.
@@ -1024,7 +1184,9 @@ function homeView(v){
   $('#hBack').classList.toggle('hidden', v === 'list');
   $('#gsForm').classList.toggle('hidden', v !== 'list' && v !== 'search');
   const f = $('#hFilter'); f.value = ''; f.classList.toggle('hidden', !HV_PH[v]); f.placeholder = HV_PH[v] || '';
-  $('#ivCount').textContent = v === 'list' ? (S.interviews.length || '') : '';
+  $('#hTitle').classList.remove('long');
+  if (v === 'list') listTitle(); else setHCount(0);
+  renderFolderBar();
   $('#ivlist').classList.toggle('hidden', v !== 'list');
   $('#results').classList.toggle('hidden', v === 'list' || v === 'free');
   $('#freeHome').classList.toggle('hidden', v !== 'free');
@@ -1034,6 +1196,7 @@ function homeView(v){
 // Muestra lo que ya había (si había) y actualiza por detrás
 function openHomeView(v){
   if (S.cur) showHome();
+  if (v === 'list'){ S.folder = ''; renderHome(); }
   homeView(v);
   if (v === 'list') return;
   if (v === 'free'){ renderFree(''); setHCount((S.free[''] || []).length); const t = $('#freeHome .free-new textarea'); if (t) t.focus(); return; }
@@ -2576,7 +2739,8 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#modalR
 function openHelp(){
   modal('<div class="modal-h"><h3>Cómo se usa</h3><button class="btn quiet sm" data-close>Cerrar</button></div><div class="modal-b">' +
     '<ol class="steps">' +
-    '<li><div><b>Elegí una entrevista</b>Desde la pantalla de inicio. Siempre volvés con “← Todas las entrevistas”.</div></li>' +
+    '<li><div><b>Elegí una entrevista</b>Desde la pantalla de inicio. Siempre volvés con “← Entrevistas”.</div></li>' +
+    (S.me && S.me.admin ? '<li><div><b>Ordená las entrevistas en carpetas</b>En el inicio, “＋ Nueva carpeta”. Entrá a una carpeta y creá otra para tener carpetas adentro de carpetas. Para mover una entrevista, arrastrala hasta la carpeta, o tocá “Editar” en la entrevista y elegí la carpeta. Si quitás una carpeta, lo que tiene adentro no se borra.</div></li>' : '') +
     '<li><div><b>Mirá el video y leé la transcripción</b>La frase que se está diciendo queda resaltada en amarillo. Si tocás una frase, el video salta a ese momento.</div></li>' +
     '<li><div><b>Para anotar, escribí en el cuadro de notas</b>Está siempre abajo del video y sigue el momento que se está viendo. Cuando empezás a escribir, el video se pausa y la nota queda en ese momento. Guardala con “Guardar nota” o Enter. Si es importante, marcá ☆ Momento clave. Con la ✕ lo ocultás.</div></li>' +
     '<li><div><b>Fragmentos largos: desde–hasta</b>En el cuadro tocá “＋ Hasta” y escribí el final, o marcalo reproduciendo el video. Si seleccionás varias frases de la transcripción, el desde–hasta se completa solo.</div></li>' +
@@ -2615,6 +2779,7 @@ function openAdmin(editId){
         '<label class="field"><span>Timecode de inicio</span><input class="input num" name="tcStart" value="' + esc(iv ? iv.tcStart : '00:00:00:00') + '"><small>El del primer cuadro del video exportado.</small></label>' +
         '<label class="field"><span>Cuadros por segundo</span><select class="input" name="fps">' + fpsList.map(f => '<option' + (String(iv ? iv.fps : 24) === f ? ' selected' : '') + '>' + f + '</option>').join('') + '</select></label>' +
       '</div>' +
+      (S.folders.length ? '<label class="field"><span>Carpeta</span><select class="input" name="folder">' + folderOptions(iv ? folderOf(iv) : S.cur ? '' : S.folder) + '</select></label>' : '') +
       '<div class="drop" id="drop"><input type="file" id="srt" accept=".srt,.vtt,.txt" hidden><div id="dropTxt"><b>Transcripción (.srt)</b><br>Arrastrá el archivo acá o hacé clic para elegirlo.' +
         (iv ? '<br><span class="small">Si no subís nada, queda la que ya estaba.</span>' : '') + '</div></div>' +
       '<div style="display:flex;gap:10px;align-items:center;margin-top:20px">' +
@@ -2640,7 +2805,8 @@ function openAdmin(editId){
     if (fd.youtube && !ytId(fd.youtube)){ toast('Ese link de YouTube no parece válido. Copialo de nuevo desde YouTube.', true); return; }
     const btn = $('#ivSave'); btn.disabled = true; btn.textContent = 'Guardando…';
     try {
-      const j = await tracked(() => api('saveInterview', { interview: { id: iv ? iv.id : '', title: fd.title.trim(), youtube: fd.youtube.trim(), tcStart: fd.tcStart.trim() || '00:00:00:00', fps: fd.fps }, cues }));
+      const j = await tracked(() => api('saveInterview', { interview: { id: iv ? iv.id : '', title: fd.title.trim(), youtube: fd.youtube.trim(), tcStart: fd.tcStart.trim() || '00:00:00:00', fps: fd.fps, folder: fd.folder }, cues }));
+      S.fver++;
       const k = S.interviews.findIndex(i => i.id === j.interview.id);
       if (k >= 0) S.interviews[k] = j.interview; else S.interviews.push(j.interview);
       closeModal(); toast(iv ? 'Cambios guardados' : 'Entrevista agregada');
