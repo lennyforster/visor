@@ -70,6 +70,22 @@ button{cursor:pointer}
 .copyline{display:flex;gap:8px;margin:8px 0 4px}
 .copyline .input{font-size:14px}
 .welcome p{margin:0 0 14px}
+.forgot{margin:14px 0 0!important;text-align:center;font-size:15px}
+/* equipo */
+.member{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid var(--line)}
+.member .m-id{flex:1 1 200px;min-width:0;overflow-wrap:anywhere;line-height:1.3}
+.member .m-id small{display:block;color:var(--muted);font-size:14px}
+.member .m-role{font-size:13px;color:var(--accent);font-weight:600}
+.member .m-act{display:flex;gap:2px;flex-wrap:wrap}
+.member .confirm{color:var(--danger);font-weight:700}
+.teamadd{margin-top:22px}
+.teamadd h4,.mypw h4{margin:0 0 12px;font-size:17px}
+.checkl{display:flex;align-items:center;gap:8px;margin:0 0 14px;color:var(--muted)}
+.checkl input{width:18px;height:18px;accent-color:var(--accent)}
+.newkey{background:var(--accent-soft);border-radius:12px;padding:14px 16px;margin:0 0 14px}
+.newkey p{margin:0 0 10px}
+.newkey pre{margin:0 0 12px;font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--surface);border-radius:8px;padding:10px 12px}
+.mypw{margin-top:26px;padding-top:20px;border-top:1px solid var(--line)}
 .lock{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:14px;margin-bottom:18px}
 
 /* ── estructura ── */
@@ -560,6 +576,7 @@ select.tag.has{background:color-mix(in srgb,var(--tc) 15%,var(--surface));border
     <label class="remember"><input type="checkbox" id="remember" checked> Recordarme en esta computadora</label>
     <button class="btn primary big" id="loginBtn" style="width:100%">Entrar</button>
     <div class="err" id="loginErr"></div>
+    <p class="forgot"><button type="button" class="link" id="toForgot">Olvidé mi contraseña</button></p>
     <p class="swap">¿No tenés cuenta? <button type="button" class="link" id="toReg">Creá una</button></p>
   </form>
 </section>
@@ -567,7 +584,7 @@ select.tag.has{background:color-mix(in srgb,var(--tc) 15%,var(--surface));border
 <section id="signup" class="hidden">
   <form class="login-card signup-card" id="regForm" autocomplete="on">
     <h1>Creá tu cuenta</h1>
-    <p>Es gratis. Después creás tu proyecto, que arranca vacío y es solo tuyo.</p>
+    <p>Es gratis. Después creás tu proyecto, que arranca vacío y es solo tuyo. Si te sumaron a un proyecto, ya tenés cuenta: entrá con la contraseña que te pasaron.</p>
     <label for="suUser">Tu email</label>
     <input class="input" type="email" id="suUser" required autocomplete="username">
     <label for="suName">Tu nombre</label>
@@ -578,6 +595,26 @@ select.tag.has{background:color-mix(in srgb,var(--tc) 15%,var(--surface));border
     <button class="btn primary big" id="suBtn" style="width:100%;margin-top:22px">Crear cuenta</button>
     <div class="err" id="suErr"></div>
     <p class="swap">¿Ya tenés cuenta? <button type="button" class="link" id="toLogin">Entrá</button></p>
+  </form>
+  <form class="login-card signup-card hidden" id="fgForm" autocomplete="on">
+    <h1>Elegí una contraseña nueva</h1>
+    <div id="fg1">
+      <p>Escribí tu email y te mandamos un código.</p>
+      <label for="fgUser">Tu email</label>
+      <input class="input" type="email" id="fgUser" autocomplete="username">
+      <small>¿Entrás solo con contraseña, sin email? Pedile una nueva al administrador del proyecto.</small>
+    </div>
+    <div id="fg2" class="hidden">
+      <p id="fgSent"></p>
+      <label for="fgCode">Código de 6 números</label>
+      <input class="input num" id="fgCode" inputmode="numeric" maxlength="7" autocomplete="one-time-code">
+      <label for="fgPw">Contraseña nueva</label>
+      <input class="input" type="password" id="fgPw" autocomplete="new-password">
+      <small>Al menos 6 caracteres.</small>
+    </div>
+    <button class="btn primary big" id="fgBtn" style="width:100%;margin-top:22px">Mandarme el código</button>
+    <div class="err" id="fgErr"></div>
+    <p class="swap"><button type="button" class="link" id="fgBack">Volver</button></p>
   </form>
   <form class="login-card signup-card hidden" id="projForm">
     <h1 id="projHi">Creá tu proyecto</h1>
@@ -608,6 +645,7 @@ select.tag.has{background:color-mix(in srgb,var(--tc) 15%,var(--surface));border
     <span class="topsep" id="topSep"></span>
     <div class="status hidden" id="sync" title="Tocá para reintentar"><i></i><span></span></div>
     <button class="btn quiet sm" id="themeBtn" title="Cambiar entre fondo claro y oscuro">Modo oscuro</button>
+    <button class="btn quiet sm" id="teamBtn">Mi cuenta</button>
     <button class="btn quiet sm" id="helpBtn">¿Cómo se usa?</button>
     <button class="btn quiet sm" id="logout">Salir</button>
   </header>
@@ -829,7 +867,8 @@ async function addTag(name){
 
 /* ═════════════ conexión con la planilla ═════════════ */
 async function api(action, data){
-  const payload = Object.assign({ action, pw: S.pw }, PROJ ? { p: PROJ } : {}, data || {});
+  // u = email de la cuenta que entró (las del proyecto original que usan solo contraseña no tienen)
+  const payload = Object.assign({ action, pw: S.pw }, PROJ ? { p: PROJ } : {}, S.me && S.me.email && action !== 'login' ? { u: S.me.email } : {}, data || {});
   let j;
   if (window.__MOCK_API__) j = await window.__MOCK_API__(JSON.parse(JSON.stringify(payload)));
   else if (window.google && google.script && google.script.run){
@@ -837,7 +876,7 @@ async function api(action, data){
   } else {
     if (!API_URL) throw new Error('Falta configurar la dirección del servidor.');
     // Si se corta la conexión, reintenta solo (únicamente lo que no duplica datos)
-    const safe = /^(login|open|notes|search|starred|saveNote|free|saveFree|setSpeaker|fixCue)$/.test(action);
+    const safe = /^(login|team|open|notes|search|starred|saveNote|free|saveFree|setSpeaker|fixCue)$/.test(action);
     for (let i = 0; ; i++){
       try {
         const r = await fetch(API_URL, { method: 'POST', body: JSON.stringify(payload), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow' });
@@ -851,7 +890,8 @@ async function api(action, data){
   }
   if (!j.ok){
     if (j.error === 'proyecto'){ const e = new Error('Este link de proyecto no existe. Revisá que esté completo.'); e.code = 'proyecto'; throw e; }
-    if (j.error === 'auth' && action !== 'login' && S.me && !$('#app').classList.contains('hidden')){ logout(true); }
+    // (si mientras tanto cambiaste tu contraseña o saliste, un pedido viejo no te echa)
+    if (j.error === 'auth' && action !== 'login' && payload.pw === S.pw && !S.pwBusy && S.me && !$('#app').classList.contains('hidden')){ logout(true); }
     const e = new Error(j.error === 'auth' ? 'Esa contraseña no es correcta.' : j.error); e.code = j.error; throw e;
   }
   return j;
@@ -883,18 +923,21 @@ async function login(pw, silent, bg){
     let user = '';
     try { user = bg || silent ? (localStorage.getItem('visor.user') || '') : $('#user').value.trim(); } catch(e){}
     const j = await api('login', user ? { user } : {});
+    if (S.pw !== pw) return; // saliste o cambiaste la contraseña mientras esperaba la respuesta
     if (j.needsProject){ S.acct = { user, name: j.me.name }; try { localStorage.setItem('visor.user', user); } catch(e){} store.set('visor.pw', pw); showScreen('proj'); return; }
     if (!bg && !silent){ setProj(j.p); try { if (user) localStorage.setItem('visor.user', user); else localStorage.removeItem('visor.user'); } catch(e){} }
     if ($('#remember').checked || silent) store.set('visor.pw', pw);
     applyLogin(j);
     store.set('visor.home', JSON.stringify({ me: j.me, project: j.project, users: j.users, interviews: j.interviews, tags: j.tags, free: j.free }));
     if (!bg) enterApp();
-    else { $('#adminBtn').classList.toggle('hidden', !S.me.admin); if (!S.cur) renderHome(); }
+    else { accountBtns(); if (!S.cur) renderHome(); }
   } catch (e){
+    if (S.pw !== pw) return;
     if (bg){ if (e.code === 'auth') logout(true); return; } // sin conexión: se sigue con lo guardado
-    store.del('visor.pw'); S.pw = null;
+    if (!silent || e.code === 'auth') store.del('visor.pw'); // si solo falló la conexión, sigue recordada
+    S.pw = null;
     $('#login').classList.remove('hidden'); $('#app').classList.add('hidden');
-    $('#loginErr').textContent = (silent && e.code !== 'proyecto') ? '' : e.message;
+    $('#loginErr').textContent = (silent && e.code === 'auth') ? '' : e.message;
   } finally { if (!bg){ btn.disabled = false; btn.textContent = 'Entrar'; } }
 }
 function logout(expired){
@@ -908,11 +951,15 @@ function logout(expired){
   setProj(''); S.project = ''; S.acct = null; setTitles();
   try { localStorage.removeItem('visor.user'); } catch(e){}
   showScreen('login');
-  $('#loginErr').textContent = expired ? 'Tu contraseña cambió. Escribí la nueva para entrar.' : '';
+  $('#loginErr').textContent = expired ? 'Tu contraseña cambió o ya no tenés acceso a este proyecto. Probá entrar de nuevo.' : '';
+}
+function accountBtns(){
+  $('#adminBtn').classList.toggle('hidden', !S.me.admin);
+  $('#teamBtn').textContent = S.me.admin ? 'Equipo' : 'Mi cuenta';
 }
 function enterApp(){
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
-  $('#adminBtn').classList.toggle('hidden', !S.me.admin);
+  accountBtns();
   loadYT();
   const want = decodeURIComponent((location.hash || '').slice(1));
   const pick = S.interviews.find(i => i.id === want);
@@ -2539,6 +2586,7 @@ function openHelp(){
     '<li><div><b>Corregir la transcripción</b>Si una frase está mal transcripta, tocá “✎ Corregir” (arriba de la transcripción), tocá la frase y escribí. Enter guarda, Esc cancela. Cuando termines, “Listo”. Las demás ven la corrección la próxima vez que abran la entrevista.</div></li>' +
     '<li><div><b>Hilos: notas conectadas entre entrevistas</b>Cuando algo de una entrevista se conecta con otra (alguien habla de un cuadro y después el hermano sigue con ese cuadro), tocá “Conectar” en la nota y creá un hilo (“el cuadro de la casa”). Después, en la otra nota, “Conectar” y elegí ese hilo. En cada nota conectada aparece el hilo: tocalo para ver las demás y saltar de una a otra. En el inicio, “Hilos” los muestra todos.</div></li>' +
     '<li><div><b>Notas sueltas</b>Para ideas que no van en un momento puntual: en cada entrevista, en la pestaña “Notas sueltas” (al lado de “Notas”); y en el inicio, en “Notas sueltas”. No hace falta pausar.</div></li>' +
+    '<li><div><b>Equipo y contraseña</b>' + (S.me && S.me.admin ? 'En “Equipo”, arriba, sumás gente al proyecto con su nombre y su email, y le pasás la contraseña que aparece. Ahí también cambiás la tuya.' : 'En “Mi cuenta”, arriba, podés cambiar tu contraseña. Para sumar a alguien, pedíselo a un administrador del proyecto.') + '</div></li>' +
     '<li><div><b>Etiquetas de colores</b>Cada etiqueta tiene su color. Con el selector “Todas las etiquetas”, arriba de la tabla, ves solo las notas de una etiqueta.</div></li>' +
     '<li><div><b>Dos formas de ver</b>Arriba podés elegir “Con transcripción” o “Solo notas”. En “Solo notas” el video queda al costado y las notas se ven más grandes.</div></li>' +
     '<li><div><b>Buscá en todas las entrevistas</b>En la pantalla de inicio podés buscar una palabra en todas a la vez, o ver juntos todos los momentos clave.</div></li>' +
@@ -2634,15 +2682,45 @@ function setTitles(){
 }
 function showScreen(w){
   $('#login').classList.toggle('hidden', w !== 'login');
-  $('#signup').classList.toggle('hidden', w !== 'reg' && w !== 'proj');
+  $('#signup').classList.toggle('hidden', w !== 'reg' && w !== 'proj' && w !== 'forgot');
+  $('#fgForm').classList.toggle('hidden', w !== 'forgot');
   $('#regForm').classList.toggle('hidden', w !== 'reg');
   $('#projForm').classList.toggle('hidden', w !== 'proj');
-  if (w !== 'login' && w !== 'reg' && w !== 'proj') return;
+  if (w !== 'login' && w !== 'reg' && w !== 'proj' && w !== 'forgot') return;
   $('#app').classList.add('hidden');
   if (w === 'proj'){ $('#projHi').textContent = S.acct && S.acct.name ? 'Hola, ' + S.acct.name.split(' ')[0] + '. Creá tu proyecto' : 'Creá tu proyecto'; setTimeout(() => $('#suProject').focus(), 50); }
   if (w === 'reg'){ if ($('#user').value) $('#suUser').value = $('#user').value; setTimeout(() => $('#suUser').focus(), 50); }
 }
 $('#toReg').onclick = () => showScreen('reg');
+$('#toForgot').onclick = () => {
+  fgStep(1); $('#fgUser').value = $('#user').value.trim(); $('#fgErr').textContent = '';
+  showScreen('forgot'); setTimeout(() => $('#fgUser').focus(), 50);
+};
+$('#fgBack').onclick = () => { if (S.fg === 2) fgStep(1); else showScreen('login'); $('#fgErr').textContent = ''; };
+function fgStep(n){
+  S.fg = n;
+  $('#fg1').classList.toggle('hidden', n !== 1); $('#fg2').classList.toggle('hidden', n !== 2);
+  $('#fgBtn').textContent = n === 1 ? 'Mandarme el código' : 'Guardar y entrar';
+  $('#fgCode').value = ''; $('#fgPw').value = '';
+}
+$('#fgForm').onsubmit = async e => {
+  e.preventDefault();
+  const user = $('#fgUser').value.trim(), err = $('#fgErr'), btn = $('#fgBtn');
+  if (S.fg === 1){
+    if (!user){ err.textContent = 'Poné tu email.'; return; }
+    await busyBtn(btn, 'Mandando…', err, async () => { await api('forgotPw', { user }); S.fgOk = true; });
+    if (!S.fgOk) return;
+    S.fgOk = false; fgStep(2);
+    $('#fgSent').textContent = 'Si hay una cuenta con ' + user + ', en un minuto te llega un código. Fijate también en Spam.';
+    $('#fgCode').focus(); return;
+  }
+  const code = $('#fgCode').value.trim(), npw = $('#fgPw').value.trim();
+  if (!code){ err.textContent = 'Escribí el código que te llegó.'; return; }
+  if (npw.length < 6){ err.textContent = 'La contraseña tiene que tener al menos 6 caracteres.'; return; }
+  await busyBtn(btn, 'Guardando…', err, async () => { await api('resetPw', { user, code, npw }); S.fgOk = true; });
+  if (!S.fgOk) return;
+  S.fgOk = false; showScreen('login'); $('#user').value = user; $('#pw').value = npw; login(npw);
+};
 $('#toLogin').onclick = () => showScreen('login');
 $('#prOut').onclick = () => logout(false);
 async function busyBtn(btn, label, err, fn){
@@ -2683,11 +2761,88 @@ function openWelcome(){
     '<li><div><b>Subí la entrevista a YouTube como “No listado”</b>Así solo la ve quien tenga el link.</div></li>' +
     '<li><div><b>Cargala con “＋ Agregar entrevista”</b>Arriba a la derecha. Pegás el link del video y, si tenés, la transcripción en .srt.</div></li>' +
     '<li><div><b>Mirá y anotá</b>Escribí en el cuadro de notas mientras mirás: la nota queda en ese momento del video. Después la bajás en Excel.</div></li>' +
+    '<li><div><b>Sumá a tu equipo</b>Con “Equipo”, arriba a la derecha. Cada persona entra con su email y ve solo este proyecto.</div></li>' +
     '</ol>' +
     '<p class="small">Para volver a entrar, desde cualquier compu: lennyforster.github.io/visor, con tu email y tu contraseña. Para repasar todo lo que se puede hacer, tocá “Cómo se usa”.</p>' +
     '<div style="display:flex;gap:10px;margin-top:18px"><span style="flex:1"></span><button class="btn" id="wHelp">Cómo se usa</button><button class="btn primary" id="wGo">Agregar mi primera entrevista</button></div></div>');
   $('#wHelp').onclick = openHelp;
   $('#wGo').onclick = () => openAdmin();
+}
+
+/* ═════════════ equipo y mi cuenta ═════════════ */
+const SITE = 'https://lennyforster.github.io/visor/';
+$('#teamBtn').onclick = () => openTeam();
+function openTeam(){
+  const adm = !!S.me.admin;
+  modal('<div class="modal-h"><h3>' + (adm ? 'Equipo' : 'Mi cuenta') + '</h3><button class="btn quiet sm" data-close>Cerrar</button></div><div class="modal-b">' +
+    (adm ? '<div id="tmKey"></div><div id="tmList" class="small">Cargando…</div>' +
+      '<form id="tmForm" class="teamadd"><h4>Sumar a alguien</h4>' +
+        '<div class="grid2"><label class="field"><span>Nombre</span><input class="input" name="name" required maxlength="40" placeholder="Así aparecen sus notas"></label>' +
+        '<label class="field"><span>Email</span><input class="input" type="email" name="email" required></label></div>' +
+        '<label class="checkl"><input type="checkbox" name="admin"> Administrador: puede cargar entrevistas y manejar el equipo</label>' +
+        '<button class="btn primary" id="tmAdd">Sumar al equipo</button><div class="err" id="tmErr"></div></form>'
+      : '<p>Entraste como <b>' + esc(S.me.name) + '</b>' + (S.me.email ? ' (' + esc(S.me.email) + ')' : '') + '.</p>') +
+    '<form id="mpForm" class="mypw"><h4>Cambiar mi contraseña</h4>' +
+      '<label class="field"><span>Contraseña nueva</span><input class="input" type="password" id="mpPw" autocomplete="new-password"><small>Al menos 6 caracteres. En tus otras computadoras vas a tener que entrar de nuevo.</small></label>' +
+      '<button class="btn" id="mpBtn">Guardar contraseña</button><div class="err" id="mpErr"></div></form></div>');
+  $('#mpForm').onsubmit = e => {
+    e.preventDefault();
+    const npw = $('#mpPw').value.trim(), form = e.target;
+    if (npw.length < 6){ $('#mpErr').textContent = 'La contraseña tiene que tener al menos 6 caracteres.'; return; }
+    busyBtn($('#mpBtn'), 'Guardando…', $('#mpErr'), async () => {
+      S.pwBusy = true;
+      try { await tracked(() => api('changePw', { npw })); S.pw = npw; } finally { S.pwBusy = false; }
+      if (store.get('visor.pw')) store.set('visor.pw', npw);
+      form.reset(); toast('Contraseña cambiada');
+    });
+  };
+  if (!adm) return;
+  api('team').then(j => drawTeam(j.team)).catch(err => { const l = $('#tmList'); if (l) l.textContent = err.message; });
+  $('#tmForm').onsubmit = e => {
+    e.preventDefault();
+    const form = e.target, d = { name: form.name.value.trim(), email: form.email.value.trim(), admin: form.admin.checked };
+    busyBtn($('#tmAdd'), 'Sumando…', $('#tmErr'), async () => {
+      const j = await tracked(() => api('addMember', d));
+      form.reset(); drawTeam(j.team); drawKey(j.added);
+    });
+  };
+  $('#tmList').onclick = async e => {
+    const b = e.target.closest('[data-tm]'); if (!b) return;
+    const m = S.team[+b.dataset.i], act = b.dataset.tm;
+    if (act !== 'setAdmin' && !b.classList.contains('confirm')){
+      const old = b.textContent; b.classList.add('confirm'); b.textContent = act === 'removeMember' ? '¿Quitar?' : '¿Cambiarla?';
+      setTimeout(() => { b.classList.remove('confirm'); b.textContent = old; }, 3000); return;
+    }
+    const btns = [...$('#tmList').querySelectorAll('button')]; btns.forEach(x => x.disabled = true);
+    try {
+      const j = await tracked(() => api(act, { name: m.name, email: m.email, admin: !m.admin }));
+      drawTeam(j.team); drawKey(j.added);
+      toast(act === 'removeMember' ? m.name + ' ya no tiene acceso. Sus notas quedan.' : act === 'setAdmin' ? 'Listo' : 'Contraseña nueva creada');
+    } catch (err){ btns.forEach(x => x.disabled = false); toast('No se pudo: ' + err.message, true); }
+  };
+}
+function drawTeam(team){
+  S.team = team || [];
+  S.users = S.team.map(u => ({ name: u.name, color: u.color })); S.users.forEach(u => S.colors[u.name] = u.color);
+  const box = $('#tmList'); if (!box) return;
+  box.className = '';
+  box.innerHTML = S.team.map((u, i) => '<div class="member"><i class="dot" style="background:' + esc(u.color) + '"></i>' +
+    '<div class="m-id"><b>' + esc(u.name) + '</b>' + (u.me ? ' (vos)' : '') + (u.admin ? ' <span class="m-role">Administrador</span>' : '') + '<small>' + esc(u.email || 'Entra solo con contraseña') + '</small></div>' +
+    (u.me ? '' : '<div class="m-act"><button class="btn quiet sm" data-tm="setAdmin" data-i="' + i + '">' + (u.admin ? 'Sacar de administrador' : 'Hacer administrador') + '</button>' +
+      '<button class="btn quiet sm" data-tm="resetMember" data-i="' + i + '">Nueva contraseña</button>' +
+      '<button class="btn quiet sm" data-tm="removeMember" data-i="' + i + '">Quitar</button></div>') + '</div>').join('');
+}
+// Lo que hay que pasarle a la persona. La contraseña se ve solo acá.
+function drawKey(a){
+  const box = $('#tmKey'); if (!box) return;
+  if (!a){ box.innerHTML = ''; return; }
+  const msg = 'Entrá a ' + SITE + '\n' + (a.email ? 'Email: ' + a.email + '\n' : 'Dejá el email vacío\n') + 'Contraseña: ' + (a.pw || 'la que ya usabas en el visor');
+  box.innerHTML = '<div class="newkey"><p><b>Pasale esto a ' + esc(a.name) + '.</b> ' + (a.pw ? 'La contraseña no se vuelve a mostrar. Después la puede cambiar.' : 'Ya tenía cuenta: entra con su contraseña de siempre.') + '</p><pre>' + esc(msg) + '</pre><button class="btn primary sm" type="button">Copiar mensaje</button></div>';
+  box.querySelector('button').onclick = async () => {
+    try { await navigator.clipboard.writeText(msg); toast('Copiado'); }
+    catch (e){ const r = document.createRange(); r.selectNodeContents(box.querySelector('pre')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); toast('Ya está seleccionado: copialo con Ctrl+C'); }
+  };
+  box.scrollIntoView({ block: 'nearest' });
 }
 
 /* ═════════════ arranque ═════════════ */
