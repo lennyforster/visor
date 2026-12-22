@@ -941,7 +941,9 @@ async function login(pw, silent, bg){
   } finally { if (!bg){ btn.disabled = false; btn.textContent = 'Entrar'; } }
 }
 function logout(expired){
-  store.del('visor.pw'); S.pw = null; S.cur = null; trClear();
+  // no queda ninguna contraseña guardada en esta compu, tampoco de otros proyectos
+  try { Object.keys(localStorage).filter(k => /^visor\.([a-z0-9]{6,20}\.)?pw$/.test(k)).forEach(k => localStorage.removeItem(k)); } catch(e){}
+  S.pw = null; S.cur = null; trClear();
   if (S.pollT){ clearInterval(S.pollT); S.pollT = null; }
   try { if (S.player && S.player.stopVideo) S.player.stopVideo(); } catch(e){}
   try { history.replaceState(null, '', location.pathname + location.search); } catch(e){}
