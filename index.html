@@ -441,6 +441,9 @@ mark{background:var(--mark);color:inherit;border-radius:2px;padding:0 1px}
 .phfolds{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;margin:0 0 24px}
 .phfold{display:flex;align-items:center;gap:12px;min-width:0;padding:12px 14px;background:var(--surface);border:1px solid var(--line);border-radius:14px;text-align:left;color:var(--ink)}
 .phfold:hover{border-color:var(--accent)}
+.phfold.over{outline:2px solid var(--accent);outline-offset:-1px;background:var(--accent-soft)}
+.phfold,.ph[data-ph]{cursor:pointer}
+.phfold:focus-visible,.ph[data-ph]:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:12px}
 .phfold svg{flex:none;width:26px;height:26px;color:var(--accent)}
 .phfold b{display:block;overflow-wrap:anywhere}
 .phfold small{color:var(--muted);font-size:14px}
@@ -448,7 +451,7 @@ mark{background:var(--mark);color:inherit;border-radius:2px;padding:0 1px}
 .ph{border:0;background:none;padding:0;text-align:left;color:var(--ink);min-width:0;display:block;width:100%}
 .ph .im{display:grid;place-items:center;aspect-ratio:4/3;border-radius:12px;overflow:hidden;background:var(--sunk);outline:1px solid var(--line);outline-offset:-1px;color:var(--faint);font-size:14px;text-align:center}
 .ph img{width:100%;height:100%;object-fit:cover;display:block}
-button.ph:hover .im{outline:2px solid var(--accent);outline-offset:-2px}
+.ph[data-ph]:hover .im{outline:2px solid var(--accent);outline-offset:-2px}
 .ph .nm{display:block;margin-top:7px;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ph small{display:block;color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ph .im i{display:block;width:70%;height:6px;border-radius:9px;background:var(--line2);overflow:hidden;margin:8px auto 0}
@@ -457,6 +460,8 @@ button.ph:hover .im{outline:2px solid var(--accent);outline-offset:-2px}
 #photos.over{outline:3px dashed var(--accent);outline-offset:12px;border-radius:8px}
 .phnote{color:var(--muted);font-size:14px;margin:0 0 18px}
 .phwarn{background:var(--danger-soft);border-radius:12px;padding:14px 18px;margin:0 0 20px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.phwarn.soft{background:var(--accent-soft)}
+.phwarn span{flex:1 1 300px}
 .phconn{max-width:680px;margin:0 auto;text-align:left}
 .phconn ul{margin:14px 0 20px;padding-left:20px;line-height:1.55}
 .phbar a.btn{color:var(--ink);text-decoration:none}
@@ -2620,13 +2625,13 @@ function renderArcAll(){
 
 /* ═════════════ fotos de archivo (Google Drive) ═════════════ */
 // La carpeta vive en el Drive de quien la conectó. Lo que se sube acá va a esa carpeta, y lo que se agrega en Drive aparece acá.
-S.arcTab = store.get('visor.arcTab') === 'photos' ? 'photos' : 'links'; S.ph = null; S.phJson = ''; S.phAt = 0; S.phErr = ''; S.phFolder = ''; S.phUps = []; S.phOpen = null; S.phBusy = null;
+S.arcTab = store.get('visor.arcTab') === 'photos' ? 'photos' : 'links'; S.ph = null; S.phJson = ''; S.phAt = 0; S.phErr = ''; S.phFolder = ''; S.phUps = []; S.phOpen = null; S.phBusy = null; S.phMoved = {}; S.phDrag = null;
 const PH_LINK = id => 'https://drive.google.com/file/d/' + id + '/view#visor';
 const phList = () => (S.ph && S.ph.photos) || [], phFolds = () => (S.ph && S.ph.folders) || [];
 const phById = id => phList().find(x => x.id === id), phFold = id => phFolds().find(x => x.id === id);
 const phOn = () => !S.cur && S.hv === 'arc' && S.arcTab === 'photos';
 const phByName = (a, b) => a.name.localeCompare(b.name, 'es', { numeric: true, sensitivity: 'base' });
-function phReset(){ S.ph = null; S.phJson = ''; S.phErr = ''; S.phFolder = ''; S.phUps = []; S.phBusy = null; closePhoto(); }
+function phReset(){ S.ph = null; S.phJson = ''; S.phErr = ''; S.phFolder = ''; S.phUps = []; S.phBusy = null; S.phMoved = {}; S.phDrag = null; closePhoto(); }
 
 async function dapi(action, data){
   const pw = S.pw, payload = Object.assign({ action, pw }, PROJ ? { p: PROJ } : {}, S.me && S.me.email ? { u: S.me.email } : {}, data || {});
@@ -2647,6 +2652,11 @@ async function dapi(action, data){
 function setPhotos(j){
   const old = {}, fresh = Date.now() - S.phAt < 20 * 60000;
   if (fresh) phList().forEach(x => { if (x.th) old[x.id] = x.th; });
+  // lo que se acaba de mover: Drive puede tardar unos segundos en mostrarlo
+  (j.photos || []).concat(j.folders || []).forEach(x => {
+    const m = S.phMoved[x.id]; if (!m) return;
+    if (m.done && (x.parent === m.to || Date.now() - m.done > 30000)) delete S.phMoved[x.id]; else x.parent = m.to;
+  });
   const strip = o => JSON.stringify(Object.assign({}, o, { photos: (o.photos || []).map(x => Object.assign({}, x, { th: !!x.th })) }));
   const js = strip(j), same = js === S.phJson;
   if (j.photos && fresh) j.photos.forEach(x => { if (x.th && old[x.id]) x.th = old[x.id]; });
@@ -2659,7 +2669,7 @@ function setPhotos(j){
 function loadPhotos(quiet){
   if (S.phBusy) return S.phBusy;
   const run = (async () => {
-    try { const j = await dapi('photos'); if (setPhotos(j) && phOn()) renderPhotos(); }
+    try { const j = await dapi('photos'); if (setPhotos(j) && phOn() && !S.phDrag) renderPhotos(); }
     catch (err){ if (!S.ph){ S.phErr = err.message; if (phOn()) renderPhotos(); } else if (!quiet) toast('No se pudo actualizar: ' + err.message, true); }
   })();
   S.phBusy = run; run.finally(() => { if (S.phBusy === run) S.phBusy = null; });
@@ -2689,24 +2699,24 @@ function phCount(id){
 }
 function phPath(id){ const out = []; for (let f = phFold(id), n = 0; f && n < 40; f = phFold(f.parent), n++) out.unshift(f); return out; }
 const phHere = () => S.phFolder || (S.ph && S.ph.folder) || '';
-const phCanUp = () => !S.phFolder || !!(phFold(S.phFolder) || {}).web;
+const phCanUp = () => !S.phFolder || !!(S.ph && S.ph.rw) || !!(phFold(S.phFolder) || {}).web;
 const phDriveUrl = id => 'https://drive.google.com/drive/folders/' + encodeURIComponent(id);
 function phShown(){
   const q = S.hq, here = phHere();
   return phList().filter(x => q ? matchQ(q, [x.name]) : x.parent === here).sort(phByName);
 }
-const phTile = x => '<button type="button" class="ph" data-ph="' + esc(x.id) + '" title="' + esc(x.name) + '"><span class="im">' +
-  (x.th ? '<img src="' + esc(x.th) + '=s400" alt="" loading="lazy" referrerpolicy="no-referrer">' : 'Preparando la vista previa…') + '</span><span class="nm">' + esc(x.name) + '</span>' +
-  (S.hq && x.parent !== S.ph.folder ? '<small>' + esc(phPath(x.parent).map(f => f.name).join(' / ')) + '</small>' : '') + '</button>';
+const phTile = x => '<div role="button" tabindex="0" draggable="true" class="ph" data-ph="' + esc(x.id) + '" title="' + esc(x.name) + '"><span class="im">' +
+  (x.th ? '<img src="' + esc(x.th) + '=s400" alt="" loading="lazy" draggable="false" referrerpolicy="no-referrer">' : 'Preparando la vista previa…') + '</span><span class="nm">' + esc(x.name) + '</span>' +
+  (S.hq && x.parent !== S.ph.folder ? '<small>' + esc(phPath(x.parent).map(f => f.name).join(' / ')) + '</small>' : '') + '</div>';
 const phUpTile = u => '<div class="ph" data-up="' + esc(u.key) + '"><span class="im">' + phUpState(u) + '</span><span class="nm">' + esc(u.name) + '</span></div>';
 const phUpState = u => u.err ? '<span class="bad">' + esc(u.err) + '<br><button type="button" class="link" data-upx>Quitar aviso</button></span>'
   : u.id ? 'Preparando la vista previa…' : u.pct == null ? 'En espera' : '<span>Subiendo ' + u.pct + '%<i><u style="width:' + u.pct + '%"></u></i></span>';
 function phConnectHtml(again){
   return '<div class="home-empty phconn"><b>' + (again ? 'La carpeta ya no está en Drive' : 'Las fotos de archivo, en tu Google Drive') + '</b>' +
     (again ? '<p>Alguien la borró o está en la papelera. Si la restaurás desde Drive, vuelve a aparecer acá. Si no, conectá de nuevo y se crea otra.</p>'
-      : '<ul><li>Se crea una carpeta nueva en tu Drive.</li><li>Las fotos que el equipo suba acá se guardan en esa carpeta.</li><li>Las que agregues a la carpeta desde Drive aparecen acá.</li></ul>') +
+      : '<ul><li>Se crea una carpeta nueva en tu Drive.</li><li>Las fotos que el equipo suba acá se guardan en esa carpeta.</li><li>Las que agregues a la carpeta desde Drive aparecen acá.</li><li>Si las ordenás en carpetas en un lado, quedan igual en el otro.</li></ul>') +
     '<button type="button" class="btn primary" data-pa="connect">Conectar Google Drive</button>' +
-    '<p class="fine">Las fotos ocupan tu espacio de Drive y las ve todo el equipo del proyecto. Para mostrarlas, la carpeta se comparte, solo para lectura, con la cuenta técnica del visor. La web no puede ver el resto de tu Drive. <a href="privacidad.html" target="_blank" rel="noopener">Privacidad</a></p></div>';
+    '<p class="fine">Las fotos ocupan tu espacio de Drive y las ve todo el equipo del proyecto. Para mostrarlas y para moverlas entre carpetas, la carpeta se comparte, con permiso para editar, con la cuenta técnica del visor. La web no puede ver el resto de tu Drive. <a href="privacidad.html" target="_blank" rel="noopener">Privacidad</a></p></div>';
 }
 function renderPhotos(){
   if (!phOn()) return;
@@ -2722,11 +2732,12 @@ function renderPhotos(){
   const here = phHere(), q = S.hq, list = phShown(), subs = q ? [] : phFolds().filter(f => f.parent === here).sort(phByName), up = phCanUp();
   const ups = q ? [] : S.phUps.filter(u => u.folder === here);
   box.innerHTML = (j.broken === 'access' ? '<div class="phwarn"><span>Se cortó el permiso de Google Drive: las fotos se ven, pero no se pueden subir desde acá.' + (S.me.admin ? '' : ' Lo tiene que conectar de nuevo un administrador.') + '</span>' + (S.me.admin ? '<button type="button" class="btn sm" data-pa="connect">Conectar de nuevo</button>' : '') + '</div>' : '') +
-    '<div class="phbar">' + (S.phFolder ? '<div class="crumbs"><button type="button" data-pf="">Fotos</button>' + phPath(S.phFolder).map((f, i, a) => '<span>/</span>' + (i < a.length - 1 ? '<button type="button" data-pf="' + esc(f.id) + '">' + esc(f.name) + '</button>' : '<b>' + esc(f.name) + '</b>')).join('') + '</div>' : '') +
+    (!j.rw && !j.broken && S.me.admin ? '<div class="phwarn soft"><span>Falta un permiso para mover lo que agregaste desde Drive y para subir fotos a las carpetas que creaste ahí. Al conectar de nuevo, la cuenta técnica del visor pasa a poder editar esa carpeta. Las fotos siguen igual.</span><button type="button" class="btn sm" data-pa="connect">Conectar de nuevo</button></div>' : '') +
+    '<div class="phbar">' + (S.phFolder ? '<div class="crumbs"><button type="button" data-pf="" data-pd="">Fotos</button>' + phPath(S.phFolder).map((f, i, a) => '<span>/</span>' + (i < a.length - 1 ? '<button type="button" data-pf="' + esc(f.id) + '" data-pd="' + esc(f.id) + '">' + esc(f.name) + '</button>' : '<b>' + esc(f.name) + '</b>')).join('') + '</div>' : '') +
     '<div class="fbtns">' + (up ? '<button type="button" class="btn primary sm" data-pa="pick">＋ Subir fotos</button><button type="button" class="btn sm" data-pa="mkdir">＋ Nueva carpeta</button>' : '') +
       (S.me.admin ? '<a class="btn sm" href="' + esc(phDriveUrl(here)) + '" target="_blank" rel="noopener noreferrer">Abrir en Drive ↗</a>' : '') + '</div></div>' +
     (up ? '' : '<p class="phnote">Esta carpeta se creó en Drive. Para sumar fotos, ponelas ahí y aparecen acá.</p>') +
-    (subs.length ? '<div class="phfolds">' + subs.map(f => { const n = phCount(f.id); return '<button type="button" class="phfold" data-pf="' + esc(f.id) + '">' + FOLDER_SVG + '<span><b>' + esc(f.name) + '</b><small>' + (n ? plural(n, 'foto', 'fotos') : 'Vacía') + '</small></span></button>'; }).join('') + '</div>' : '') +
+    (subs.length ? '<div class="phfolds">' + subs.map(f => { const n = phCount(f.id); return '<div role="button" tabindex="0" draggable="true" class="phfold" data-pf="' + esc(f.id) + '" data-pd="' + esc(f.id) + '">' + FOLDER_SVG + '<span><b>' + esc(f.name) + '</b><small>' + (n ? plural(n, 'foto', 'fotos') : 'Vacía') + '</small></span></div>'; }).join('') + '</div>' : '') +
     (list.length || ups.length ? '<div class="phgrid">' + ups.map(phUpTile).join('') + list.map(phTile).join('') + '</div>'
       : q ? '<div class="home-empty"><b>Ninguna foto coincide con “' + esc(q) + '”</b></div>'
       : subs.length ? '' : '<div class="home-empty"><b>Todavía no hay fotos acá</b>' + (up ? 'Arrastralas hasta esta pantalla, tocá “＋ Subir fotos” o ponelas en la carpeta de Drive.' : '') + '</div>') +
@@ -2795,7 +2806,7 @@ function drawUp(u){ const t = $('#photos [data-up="' + u.key + '"] .im'); if (t)
 async function upOne(u){
   u.pct = 0; drawUp(u);
   const j = await dapi('upload', { name: u.name, mime: u.mime, size: u.file.size, folder: u.folder });
-  u.id = await new Promise((res, rej) => {
+  const id = await new Promise((res, rej) => {
     const x = new XMLHttpRequest(); x.open('PUT', j.url); x.setRequestHeader('Content-Type', u.mime);
     x.upload.onprogress = e => { if (e.lengthComputable){ u.pct = Math.min(99, Math.round(e.loaded / e.total * 100)); drawUp(u); } };
     x.onerror = () => rej(new Error('Se cortó la subida. Probá de nuevo.'));
@@ -2803,6 +2814,12 @@ async function upOne(u){
       rej(new Error(/storageQuota/.test(x.responseText) ? 'El Google Drive conectado no tiene más espacio.' : 'No se pudo subir. Probá de nuevo.')); };
     x.send(u.file);
   });
+  if (j.move){
+    S.phMoved[id] = { to: u.folder };
+    try { await dapi('move', { id, folder: u.folder }); S.phMoved[id].done = Date.now(); }
+    catch (err){ delete S.phMoved[id]; toast('“' + u.name + '” se subió, pero quedó en la carpeta principal: ' + err.message, true); }
+  }
+  u.id = id;
 }
 window.addEventListener('beforeunload', e => { if (S.phUps.some(u => !u.id && !u.err)) e.preventDefault(); });
 (function(){
@@ -2811,6 +2828,43 @@ window.addEventListener('beforeunload', e => { if (S.phUps.some(u => !u.id && !u
   home.addEventListener('dragover', e => { if (!can(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = phCanUp() ? 'copy' : 'none'; box.classList.toggle('over', phCanUp()); });
   home.addEventListener('dragleave', e => { if (!home.contains(e.relatedTarget)) box.classList.remove('over'); });
   home.addEventListener('drop', e => { box.classList.remove('over'); if (!can(e)) return; e.preventDefault(); if (phCanUp()) upPhotos([...e.dataTransfer.files]); });
+})();
+
+/* mover: arrastrando a una carpeta (o a la ruta de arriba), o con la lista del visor de fotos */
+const phItem = id => phById(id) || phFold(id);
+function phCanMove(id, to){
+  const x = phItem(id), t = to || (S.ph && S.ph.folder); if (!x || x.parent === t) return false;
+  return to ? !!phFold(to) && !phPath(to).some(f => f.id === id) : true;
+}
+async function movePh(id, to){
+  if (!phCanMove(id, to)) return;
+  const x = phItem(id), from = x.parent, t = to || S.ph.folder, where = to ? '“' + phFold(to).name + '”' : 'Fotos', m = S.phMoved[id] = { to: t };
+  x.parent = t; S.phJson = ''; renderPhotos();
+  try { await tracked(() => dapi('move', { id, folder: t })); m.done = Date.now(); toast('Quedó en ' + where + ', también en Drive'); }
+  catch (err){
+    if (S.phMoved[id] === m){ delete S.phMoved[id]; const y = phItem(id); if (y) y.parent = from; S.phJson = ''; }
+    toast('No se pudo mover: ' + err.message, true);
+  }
+  if (S.phDrag) return;
+  renderPhotos(); if (S.phOpen) drawPhoto();
+}
+(function(){
+  const box = $('#photos'), clear = () => box.querySelectorAll('.over').forEach(x => x.classList.remove('over'));
+  box.addEventListener('dragstart', e => {
+    const c = e.target.closest && e.target.closest('[data-ph],.phfold'); if (!c) return;
+    S.phDrag = c.dataset.ph || c.dataset.pf; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', (phItem(S.phDrag) || {}).name || '');
+    c.classList.add('dragged');
+  });
+  box.addEventListener('dragover', e => {
+    if (!S.phDrag) return; e.stopPropagation(); clear();
+    const t = e.target.closest('[data-pd]'); if (t && phCanMove(S.phDrag, t.dataset.pd)){ e.preventDefault(); e.dataTransfer.dropEffect = 'move'; t.classList.add('over'); }
+  });
+  box.addEventListener('drop', e => {
+    const id = S.phDrag; if (!id) return; e.preventDefault(); clear(); S.phDrag = null;
+    const t = e.target.closest('[data-pd]'); if (t) movePh(id, t.dataset.pd);
+  });
+  box.addEventListener('dragend', () => { S.phDrag = null; clear(); renderPhotos(); });
+  box.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role=button]')){ e.preventDefault(); e.target.click(); } });
 })();
 
 function openPhFolder(){
@@ -2857,15 +2911,20 @@ function closePhoto(){
 }
 function drawPhoto(){
   const o = S.phOpen; if (!o) return;
-  const v = $('#phView'), x = phById(o.id), i = o.ids.indexOf(o.id), keep = v.querySelector('select') ? v.querySelector('select').value : (S.phIv || '');
+  const v = $('#phView'), x = phById(o.id), i = o.ids.indexOf(o.id), ivs = v.querySelector('[data-iv]'), keep = ivs ? ivs.value : (S.phIv || '');
   const path = x ? phPath(x.parent).map(f => f.name).join(' / ') : '', mine = x && x.web && (S.me.admin || x.by === S.me.name.slice(0, 40));
   v.innerHTML = '<div class="pv-h"><div class="pv-t"><b>' + esc(x ? x.name : 'Foto') + '</b><small>' + esc(x ? [path, x.by ? 'La subió ' + (x.by === S.me.name.slice(0, 40) ? 'vos' : x.by) : 'Agregada desde Drive', shortDate(x.at)].filter(Boolean).join(' · ').replace('La subió vos', 'La subiste vos') : '') + '</small></div><button type="button" class="btn sm" data-pv="close">Cerrar</button></div>' +
     '<div class="pv-m">' + (x ? (x.th ? '<img src="' + esc(x.th) + '=s400" alt="" referrerpolicy="no-referrer"><img src="' + esc(x.th) + '=s1600" alt="' + esc(x.name) + '" referrerpolicy="no-referrer">' : '<p>Drive todavía está preparando la vista previa.</p>') : '<p>' + (o.msg || 'Cargando la foto…') + '</p>') +
     (i > 0 ? '<button type="button" class="btn pv-n" style="left:10px" data-pv="prev" aria-label="Anterior">‹</button>' : '') + (i >= 0 && i < o.ids.length - 1 ? '<button type="button" class="btn pv-n" style="right:10px" data-pv="next" aria-label="Siguiente">›</button>' : '') + '</div>' +
-    (x ? '<div class="pv-f">' + (S.interviews.length ? '<select class="input" aria-label="Entrevista"><option value="">Sumar a una entrevista…</option>' + S.interviews.map(iv => '<option value="' + esc(iv.id) + '"' + (iv.id === keep ? ' selected' : '') + '>' + esc(iv.title) + '</option>').join('') + '</select><button type="button" class="btn primary sm" data-pv="add">Sumar</button>' : '') +
-      '<span style="flex:1"></span><button type="button" class="btn sm" data-pv="down">Descargar original</button>' + (mine ? '<button type="button" class="btn sm" data-pv="del">Borrar</button>' : '') + '</div>' : '');
+    (x ? '<div class="pv-f">' + (S.interviews.length ? '<select class="input" data-iv aria-label="Entrevista"><option value="">Sumar a una entrevista…</option>' + S.interviews.map(iv => '<option value="' + esc(iv.id) + '"' + (iv.id === keep ? ' selected' : '') + '>' + esc(iv.title) + '</option>').join('') + '</select><button type="button" class="btn primary sm" data-pv="add">Sumar</button>' : '') +
+      '<span style="flex:1"></span>' + (phFolds().length ? '<select class="input" data-mv aria-label="Mover a otra carpeta"><option value="">Mover a…</option>' + phMoveOpts(x.id) + '</select>' : '') + '<button type="button" class="btn sm" data-pv="down">Descargar original</button>' + (mine ? '<button type="button" class="btn sm" data-pv="del">Borrar</button>' : '') + '</div>' : '');
   v.classList.remove('hidden');
 }
+function phMoveOpts(id){
+  return [{ id: '/', n: 'Fotos (carpeta principal)', to: '' }].concat(phFolds().map(f => ({ id: f.id, to: f.id, n: phPath(f.id).map(y => y.name).join(' / ') })).sort((a, b) => a.n.localeCompare(b.n, 'es', { numeric: true, sensitivity: 'base' })))
+    .filter(o => phCanMove(id, o.to)).map(o => '<option value="' + esc(o.id) + '">' + esc(o.n) + '</option>').join('');
+}
+$('#phView').addEventListener('change', e => { if (!e.target.matches('[data-mv]') || !e.target.value || !S.phOpen) return; e.target.disabled = true; movePh(S.phOpen.id, e.target.value === '/' ? '' : e.target.value); });
 function stepPhoto(d){ const o = S.phOpen; if (!o) return; const n = o.ids[o.ids.indexOf(o.id) + d]; if (n){ o.id = n; drawPhoto(); const c = $('#phView [data-pv="close"]'); if (c) c.focus(); } }
 async function addPhotoTo(x, iv){
   const link = PH_LINK(x.id);
@@ -2887,7 +2946,7 @@ $('#phView').addEventListener('click', async e => {
   if (a === 'next') return stepPhoto(1);
   if (!x) return;
   if (a === 'del' && !b.classList.contains('confirm')){ b.classList.add('confirm'); b.textContent = '¿Borrar? Va a la papelera de Drive'; return; }
-  const iv = a === 'add' && S.interviews.find(i => i.id === $('#phView select').value);
+  const iv = a === 'add' && S.interviews.find(i => i.id === $('#phView [data-iv]').value);
   if (a === 'add' && !iv){ toast('Elegí la entrevista.'); return; }
   const txt = b.textContent; b.disabled = true; b.textContent = { add: 'Sumando…', down: 'Descargando…', del: 'Borrando…' }[a];
   try {
@@ -3124,7 +3183,7 @@ function openHelp(){
     '<li><div><b>Lo anotado queda resaltado</b>En la transcripción, las frases que alguien usó en una nota se ven resaltadas con su color. Pasá el mouse para leer la nota, o tocala para encontrarla en la tabla.</div></li>' +
     '<li><div><b>Mirá y respondé las notas de todas</b>Cada persona tiene su color. Elegí cuáles ver con “Todas”, “Mías” o el nombre de cada una. Con “Responder” podés comentar la nota de otra persona.</div></li>' +
     '<li><div><b>Quién habla</b>En entrevistas de a dos, seleccioná la frase donde empieza a hablar otra persona y tocá “¿Quién habla acá?”. La marca vale hasta la próxima. Para cambiarla, tocá el nombre de color en la transcripción.</div></li>' +
-    '<li><div><b>Fotos de archivo</b>En el inicio, “Archivo” y después “Fotos”. Un administrador conecta su Google Drive una vez y queda una carpeta compartida entre la web y Drive: lo que se sube en un lado aparece en el otro. Arrastrá las fotos o tocá “＋ Subir fotos”. Al abrir una foto la podés sumar a una entrevista y después vincularla con una nota.</div></li>' +
+    '<li><div><b>Fotos de archivo</b>En el inicio, “Archivo” y después “Fotos”. Un administrador conecta su Google Drive una vez y queda una carpeta compartida entre la web y Drive: lo que se sube en un lado aparece en el otro. Arrastrá las fotos o tocá “＋ Subir fotos”. Para ordenarlas, arrastrá una foto o una carpeta adentro de otra: en Drive queda igual. Al abrir una foto la podés mover o sumar a una entrevista y después vincularla con una nota.</div></li>' +
     '<li><div><b>Material de archivo</b>Cada entrevista tiene la pestaña “Archivo” (al lado de “Notas”) con los links al material de archivo. Si a una nota le ponés la etiqueta “Material de archivo”, en el cuadro de notas podés pegar el link ahí mismo; si todavía no lo tenés, queda como pedido en la pestaña “Archivo” hasta que alguien lo vincule. En el inicio, “Archivo” muestra todo junto.</div></li>' +
     '<li><div><b>Corregir la transcripción</b>Si una frase está mal transcripta, tocá “✎ Corregir” (arriba de la transcripción), tocá la frase y escribí. Enter guarda, Esc cancela. Cuando termines, “Listo”. Las demás ven la corrección la próxima vez que abran la entrevista.</div></li>' +
     '<li><div><b>Hilos: notas conectadas entre entrevistas</b>Cuando algo de una entrevista se conecta con otra (alguien habla de un cuadro y después el hermano sigue con ese cuadro), tocá “Conectar” en la nota y creá un hilo (“el cuadro de la casa”). Después, en la otra nota, “Conectar” y elegí ese hilo. En cada nota conectada aparece el hilo: tocalo para ver las demás y saltar de una a otra. En el inicio, “Hilos” los muestra todos.</div></li>' +
